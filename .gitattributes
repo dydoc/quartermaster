@@ -1,0 +1,2 @@
+# Render HTML through pandoc before diffing (driver defined in git config: diff.rendered.textconv)
+*.html diff=rendered
