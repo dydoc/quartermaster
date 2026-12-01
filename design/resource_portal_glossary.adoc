@@ -132,6 +132,11 @@ A 128-bit identifier represented as 32 hexadecimal characters in the 8-4-4-4-12 
 Kubernetes UIDs are UUIDs.
 The 36-character UUID length is the basis for the constraint `len(instanceNamePrefix) + 36 ≤ 63` that governs CRD target instance naming.
 
+VAP::
+ValidatingAdmissionPolicy.
+A Kubernetes mechanism (stable since v1.30) that validates API requests inside the API server using CEL expressions, without a separate webhook process.
+In this system the `ResourceRequest Status Policy` is a VAP. It limits UPDATE and status writes on `ResourceRequest` so that a non-controller identity can only append one eligible approval decision to an active stage.
+
 VCS::
 Version Control System.
 A system for tracking changes to files over time, typically Git.
