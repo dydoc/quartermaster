@@ -409,7 +409,68 @@ A re-import tool would need to: discover existing CRD target instances on each t
 
 **Operational recommendation**: treat etcd backup as mandatory, not optional. The management cluster etcd is the sole source of truth for all portal state, including the full audit trail of `ResourceRequest` objects. Without an etcd backup, full portal state recovery after a management cluster loss is not possible.
 
+== Local Development Environment
+
+Developers run a miniature copy of the portal on their own machine using https://k3d.io[k3d] (k3s in a container) on top of Podman. The goal is to exercise every control that lives in the Kubernetes API — RBAC, CEL immutability, the `ResourceRequest Status Policy`, the `ResourceRequest Admission Webhook` — without requiring Rancher. The same tooling and `make` targets are used on every supported developer platform.
+
+=== Topology
+
+[cols="1,3",options="header"]
+|===
+| Component | Role
+
+| `k3d-mgmt`
+| Management cluster. Hosts the three CRDs, Web App, Approval Controller, Admission Webhook, Status Policy and cert-manager (webhook TLS, same `caBundle` injection as production).
+
+| `k3d-target`
+| Target cluster. Hosts a sample CRD and a stub CRD target controller (see below).
+
+| Keycloak
+| Local OIDC Identity Provider with a seeded realm: a requester, two approvers in different groups, a Platform Admin, and a `groups` claim matching the `groupsClaim` used by `idpGroup` approvers.
+
+| Mailpit
+| SMTP sink with a web UI. Replaces the Mail Relay so notifications can be inspected.
+|===
+
+Both clusters run the k3s image tag matching the production Kubernetes minor version and share one container network, so the Approval Controller can reach `k3d-target` directly. All images used locally must be multi-arch (`amd64` and `arm64`) so that arm64 hosts do not fall back to emulation.
+
+=== Podman
+
+k3d talks to Podman through its Docker-compatible API socket (`DOCKER_HOST` pointing at the Podman socket). On hosts where Podman runs containers inside a Linux VM (`podman machine`), the socket is the machine's; on hosts with native Podman it is the local user or system socket. Conventions for this project:
+
+* Where a Podman machine is used, it is created in *rootful* mode. k3s needs privileged containers and cgroup access that a rootless VM does not reliably provide. Native Podman hosts must likewise be able to run privileged containers.
+* The machine (or host) is sized for two k3s clusters plus Keycloak: at least 4 CPUs and 8 GiB RAM available to containers.
+* All developer entry points are `make` targets that resolve the container runtime and socket the same way the existing documentation tooling does (`CONTAINER_RUNTIME`, with Podman preferred). No target invokes `docker` directly.
+* Podman support in k3d is community-maintained rather than first-class; the exact flag set and socket path are validated on first bring-up and recorded in the Makefile, not assumed.
+
+=== Rancher substitution: impersonating gateway
+
+In production the Web App reaches clusters through Rancher, which validates the user's OIDC token and enforces RBAC as that user. Locally, the Web App's cluster client is switched, by an explicit configuration flag, to an *impersonating* mode: it connects to the k3d API server directly and sets `Impersonate-User` and `Impersonate-Group` from the validated OIDC claims. The API server then evaluates RBAC, the Status Policy and the admission webhook against a non-privileged identity, exactly as it would behind Rancher.
+
+The flag is off by default and is never set in any production overlay. When enabled, the Web App additionally refuses to start unless the target API server is a recognised k3d context.
+
+*What this does not cover:* Rancher's token validation and its cluster-routing layer. Those paths are verified in a shared integration environment with a real Rancher, not on developer machines.
+
+=== Stub CRD target
+
+A small sample CRD and controller are deployed on `k3d-target`. The controller follows the <<Contract for CRD target authors>>: it applies derived objects with Server-Side Apply under its own field manager and re-applies them on every reconcile. It serves two purposes: it is the fixture that lets the Approval Controller's provisioning, update, rollback and deprovisioning paths be exercised end to end, and it is the executable reference for teams onboarding a new resource type.
+
+The stub lives in this repository, next to the portal code, for as long as the onboarding contract is still evolving, so that a contract change and the reference implementation change in the same pull request. Once the contract is stable it should be extracted into its own repository and published as a template that onboarding teams fork.
+
+=== Test tiers
+
+. *Unit and envtest.* Handlers, reconcilers, policy and webhook logic run against a real `kube-apiserver` without a kubelet (envtest). No container runtime is needed, so this tier runs in CI on every pull request and in the developer's editor loop.
+. *Local cluster.* `make dev-up` creates both clusters, installs cert-manager, Keycloak and Mailpit, applies the shared manifests and the sample CRD, and registers `k3d-target` with the Approval Controller. Further `make` targets build the portal images with Podman, load them into the clusters and roll the Deployments. `make dev-down` removes everything.
+. *Integration.* A shared environment with real Rancher, run before merge or nightly. It is the only tier that covers the Rancher authn and routing path.
+
+=== Parity rule
+
+Manifests for CRDs, RBAC, `ValidatingAdmissionPolicy` and webhook configuration form a single Kustomize base shared by local and production. A local overlay may change only endpoints, replica counts, image tags, secrets and the impersonation flag — never policy. If a policy differs between environments, the local environment stops being a valid test of production behaviour.
+
 == Key Design Decisions
+
+**Impersonation as the local stand-in for Rancher.** Running Rancher on every laptop costs several GiB of RAM and a long start-up for little benefit, because the controls the portal depends on live in the Kubernetes API server, not in Rancher. Impersonation keeps the real authorization and admission path under test while removing Rancher from the inner loop. The accepted gap — Rancher's own authn and routing — is covered by the integration tier, and the mode is guarded by an explicit flag that production overlays never set.
+
 
 **Admission webhook closes the user-permission bypass gap.** End Users hold `create` permission on `ResourceRequest` so the Web App can write as the logged-in user for the Kubernetes audit trail. That same permission allows a user to bypass the Web App and craft a forged `ResourceRequest` with a trivial approval policy. The `ResourceRequest Admission Webhook` closes this gap at the API server boundary: it independently re-derives and verifies the approval policy snapshot, resolved approver data, `targetCRD`, `targetCluster`, and `spec.requester` on every CREATE before the object is persisted. `failurePolicy: Fail` ensures a webhook outage blocks all submissions rather than silently permitting unvalidated writes. The webhook is deployed separately from the Web App to eliminate the conflict of interest between the primary writer and its own validator.
 

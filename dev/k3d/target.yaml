@@ -1,0 +1,15 @@
+# Target cluster: hosts the sample CRD and the stub CRD target controller.
+# Reached by the Approval Controller over the shared `qm-dev` network.
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: target
+servers: 1
+agents: 0
+network: qm-dev
+options:
+  k3s:
+    extraArgs:
+      - arg: --disable=traefik
+        nodeFilters:
+          - server:*
