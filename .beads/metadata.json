@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "quartermaster",
+  "project_id": "5c64700f-a765-4109-bd13-bc99d11128d4"
+}
