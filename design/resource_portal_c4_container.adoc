@@ -15,7 +15,7 @@ The Resource Portal is deployed as a set of Kubernetes workloads on a Rancher ma
 
 The boundary is the management cluster itself. There are no databases, message queues, or external storage services: Kubernetes etcd (via the CRD API) is the single source of truth for all portal state.
 
-A key security boundary runs through this diagram: **user identity is used only for operations on the management cluster** (Web App authenticating as the logged-in user via Rancher), while **the Approval Controller acts under its own dedicated service account** when applying CRDs on target downstream clusters. End users hold no permissions on those clusters for the resource types exposed by the portal. This is the architectural guarantee that prevents bypassing the approval workflow.
+A key security boundary runs through this diagram: **user identity is used only for operations on the management cluster** (Web App authenticating as the logged-in user via Rancher), while **the Approval Controller acts under its own dedicated service account** when applying CRDs on target downstream clusters. End users hold no permissions on those clusters for the resource types exposed by the portal. This is the architectural guarantee that prevents bypassing the approval workflow. On the management cluster, End Users and Approvers hold only `create` on `ResourceRequest` and `update`/`patch` on its status subresource; the latter is constrained by the `ResourceRequest Status Policy` (see below). They hold no read verbs and no `delete`.
 
 == Containers
 
@@ -282,6 +282,37 @@ On `ResourceRequest` CREATE, the webhook verifies in order:
 
 The webhook maintains its own informer cache for `ResourceCatalogue` objects and Rancher cluster objects, populated at startup and kept in sync by watch events. This avoids a live API server call on the critical path of every submission.
 
+=== ResourceRequest Status Policy
+
+The `ResourceRequest Status Policy` is a `ValidatingAdmissionPolicy` (CEL, `failurePolicy: Fail`) evaluated by the management cluster's API server on every `ResourceRequest` UPDATE, including the `status` subresource. It needs no extra Deployment.
+
+==== Why this component is necessary
+
+The admission webhook covers CREATE only, and CEL immutability covers spec fields. Without this policy, any identity that can patch `resourcerequests/status` could change another user's request or write an approval decision without being an approver, by calling the API server directly and skipping the Web App. Kubernetes RBAC cannot limit a status write to the objects of one user.
+
+==== What the policy enforces
+
+For every identity except the Approval Controller service account (excluded by a `matchCondition` on its username):
+
+1. `spec` is unchanged.
+2. `status.phase`, `status.notificationSent`, `status.failureReason`, and every `status.approvalStages[].state` are unchanged. The controller owns them.
+3. The only allowed change is to append exactly one entry to `status.approvalStages[].decisions` of one stage; existing entries are unchanged.
+4. The new entry has `approver == request.userInfo.username`.
+5. The stage is `active` in the old object.
+6. The user is eligible: `request.userInfo.username` is in that stage's `spec.approvalStages[].resolvedUsers`, or `request.userInfo.groups` has an entry in its `resolvedGroups`.
+7. The user has no earlier decision on that stage.
+
+==== Assumption and fallback
+
+Rule 6 assumes Rancher passes the OIDC `groupsClaim` values in `request.userInfo.groups`. This is an assumption; it is not yet verified.
+
+If it does not hold, the fallback is that the Web App service account writes the decision to `resourcerequests/status` after its own OIDC group check, and End Users and Approvers lose `update`/`patch` on status. The policy then admits status writes only from the controller and Web App service accounts. The cost is audit attribution: the Kubernetes audit log shows the Web App as the writer. The `approver` field in `decisions[]` then becomes the only record of who approved.
+
+==== What the policy does not do
+
+* It does not check parameter values or catalogue equality. The admission webhook and CRD CEL rules do that on CREATE.
+* It does not guard `delete`. No end user identity holds `delete` on `ResourceRequest` RBAC.
+
 === Mail Relay
 
 An SMTP relay — either an in-cluster relay or an external SMTP gateway — used exclusively by the Approval Controller to deliver state-change notifications. The relay has no knowledge of portal state; it receives a plain SMTP message and delivers it. Retry and backoff are handled by the controller, not the relay.
@@ -293,7 +324,7 @@ An SMTP relay — either an in-cluster relay or an external SMTP gateway — use
 1. **End User** logs in via OIDC (Web App ↔ Identity Provider).
 2. **End User** browses the catalogue (Web App reads `ResourceCatalogue`).
 3. **End User** submits a request. Web App resolves the approver list and writes a `ResourceRequest` (`action: create`) to the API server. The API server calls the Admission Webhook synchronously — the webhook re-derives and verifies the policy snapshot, approver data, and requester identity against the `ResourceCatalogue` entry. On validation success the object is persisted in `pending` phase; on failure the submission is rejected and the error is surfaced to the End User.
-4. **Approver** sees the pending request, approves it. Web App records the decision in the `ResourceRequest`.
+4. **Approver** sees the pending request, approves it. Web App records the decision in the `ResourceRequest` status as the Approver. The `ResourceRequest Status Policy` checks eligibility in the API server before it persists the write.
 5. Approval Controller detects the transition, advances phase to `provisioning`, applies the target-cluster CRD via Rancher as controller service account, and exits with `RequeueAfter`.
 6. On each subsequent reconcile re-invocation, the controller reads the CRD target instance `status.conditions`. Once `Ready` is confirmed, it writes `ProvisionedResource` with `appliedParameters`, advances `ResourceRequest` phase to `provisioned`, and sends a notification email.
 7. **End User** sees `provisioned` status from the informer cache, no polling.
@@ -382,7 +413,7 @@ A re-import tool would need to: discover existing CRD target instances on each t
 
 **Admission webhook closes the user-permission bypass gap.** End Users hold `create` permission on `ResourceRequest` so the Web App can write as the logged-in user for the Kubernetes audit trail. That same permission allows a user to bypass the Web App and craft a forged `ResourceRequest` with a trivial approval policy. The `ResourceRequest Admission Webhook` closes this gap at the API server boundary: it independently re-derives and verifies the approval policy snapshot, resolved approver data, `targetCRD`, `targetCluster`, and `spec.requester` on every CREATE before the object is persisted. `failurePolicy: Fail` ensures a webhook outage blocks all submissions rather than silently permitting unvalidated writes. The webhook is deployed separately from the Web App to eliminate the conflict of interest between the primary writer and its own validator.
 
-**Dual identity, explicit boundary.** The Web App uses the logged-in user's identity for all _write_ operations on the management cluster (creating `ResourceRequest` objects, recording approver decisions) so that every user action is fully auditable through standard Kubernetes audit logs. _Read_ operations — the informer cache watch connection — use the Web App's own service account; a `SharedInformer` is a single long-lived connection and cannot carry per-user identity. Object-level access filtering for the informer-served data is enforced at the application layer within each handler (see "Informer cache access control" below). The Approval Controller uses a dedicated service account with narrow RBAC on target clusters for the provisioning step. End users have no `create`/`patch` permissions on the CRD types managed by the portal on those clusters. The portal is not a convenience layer over existing user permissions — it is the only path.
+**Dual identity, explicit boundary.** The Web App uses the logged-in user's identity for all _write_ operations on the management cluster (creating `ResourceRequest` objects, recording approver decisions) so that every user action is fully auditable through standard Kubernetes audit logs. End Users and Approvers hold only `create` on `ResourceRequest` and `update`/`patch` on `resourcerequests/status`; the `ResourceRequest Status Policy` limits the status write to one eligible approval decision. They hold no `get`, `list`, `watch`, or `delete`. _Read_ operations — the informer cache watch connection — use the Web App's own service account, which holds `get`, `list`, `watch` only; a `SharedInformer` is a single long-lived connection and cannot carry per-user identity. Object-level filtering for informer-served data stays at the application layer within each handler (see "Informer cache access control" below), but it is a second layer: a user cannot read `ResourceRequest` objects directly from the API server. The Approval Controller uses a dedicated service account with narrow RBAC on target clusters for the provisioning step. End users have no `create`/`patch` permissions on the CRD types managed by the portal on those clusters. The portal is not a convenience layer over existing user permissions — it is the only path.
 
 **SSA field ownership + drift reconciliation over admission webhook.** The integrity of derived objects on target clusters is enforced through the CRD target controller using Server-Side Apply with explicit field ownership combined with active drift reconciliation on every resync — not by the Approval Controller and not by a ValidatingAdmissionWebhook. The Approval Controller's scope ends at the CRD target instance; everything below that is the CRD target controller's responsibility, enforced by the onboarding contract. The trade-offs accepted: the reconcile window (seconds) is the gap in protection, and synchronous DELETE coverage is not provided. In exchange, there is no additional webhook component to operate on each target cluster, no Fail Open/Fail Closed availability dilemma, and no bootstrap ordering dependency.
 
@@ -390,7 +421,7 @@ A re-import tool would need to: discover existing CRD target instances on each t
 
 **`rollback_failed` as a distinct terminal phase.** When rollback retries are exhausted the cluster state is genuinely unknown — the CRD target instance may be partially updated. Using `failed` for both "rollback confirmed" and "rollback failed" would hide this distinction from the operator. `rollback_failed` is a signal that manual intervention is required, not merely a retry.
 
-**CEL immutability on governance fields.** `spec.approvalStages`, `spec.approvalPolicy`, `spec.targetCluster`, `spec.targetCRD`, `spec.requester`, `spec.action`, and `spec.targetRef` on `ResourceRequest` are immutable after creation. This prevents any actor — including the Web App itself — from retroactively modifying the governance perimeter of an in-flight request.
+**CEL immutability on governance fields.** `spec.approvalStages`, `spec.approvalPolicy`, `spec.targetCluster`, `spec.targetCRD`, `spec.requester`, `spec.action`, and `spec.targetRef` on `ResourceRequest` are immutable after creation. This prevents any actor — including the Web App itself — from retroactively modifying the governance perimeter of an in-flight request. The `ResourceRequest Status Policy` extends this to `status`: only the Approval Controller service account may change `status.phase` and stage `state`, and any other identity may only append one eligible approval decision.
 
 **`status.notificationSent` prevents duplicate notifications.** The Notifier sets this boolean after successful delivery. On controller restart, the Reconciler checks this field before invoking the Notifier, ensuring at-most-once delivery without external state. A notification that was in-flight at restart time may be lost (fire-and-forget semantics are preserved), but a completed transition is never re-notified.
 
@@ -410,7 +441,7 @@ A re-import tool would need to: discover existing CRD target instances on each t
 
 **Failure is a first-class state.** `failed` and `rollback_failed` are terminal phases with a structured `failureReason`. The controller retries with backoff before reaching either. Once in a terminal phase, the request is immutable — a new request must be submitted. This avoids ambiguous partial-apply states.
 
-**Informer cache access control is application-layer, not RBAC-layer.** The Web App's `SharedInformer` uses the Web App's own service account for its single watch connection — it sees all `ResourceRequest` and `ProvisionedResource` objects. Per-user visibility is enforced in application code: the Status Handler filters objects by the requester identity stored in `spec.requester`; the Approver Handler filters by whether the logged-in user is eligible for any active approval stage, checked against `spec.approvalStages[].resolvedUsers` and `spec.approvalStages[].resolvedGroups` (OIDC group claim check). Write operations (creating `ResourceRequest`, recording decisions) remain authenticated as the logged-in user via Rancher and produce per-user Kubernetes audit log entries. This split is a deliberate design choice: using a per-user watch connection would require a separate informer per active session, which does not scale. The application-layer filtering is the appropriate boundary here because the CRD objects carry no sensitive data beyond portal state — the security boundary that matters is the `create`/`patch` RBAC on the target clusters, which is enforced by the dual identity plane.
+**Informer cache access control: application-layer filter on top of RBAC.** The Web App's `SharedInformer` uses the Web App's own service account for its single watch connection — it sees all `ResourceRequest` and `ProvisionedResource` objects. End Users and Approvers hold no read verbs on `ResourceRequest`, so they cannot bypass the Web App to read other users' requests. Per-user visibility inside the Web App is enforced in application code: the Status Handler filters objects by the requester identity stored in `spec.requester`; the Approver Handler filters by whether the logged-in user is eligible for any active approval stage, checked against `spec.approvalStages[].resolvedUsers` and `spec.approvalStages[].resolvedGroups` (OIDC group claim check). Write operations (creating `ResourceRequest`, recording decisions) remain authenticated as the logged-in user via Rancher and produce per-user Kubernetes audit log entries. This split is a deliberate design choice: using a per-user watch connection would require a separate informer per active session, which does not scale. The application-layer filtering is the appropriate boundary here because the CRD objects carry no sensitive data beyond portal state — the security boundary that matters is the `create`/`patch` RBAC on the target clusters, which is enforced by the dual identity plane. Integrity of `ResourceRequest` status on the management cluster is enforced by the `ResourceRequest Status Policy`, not by the Web App.
 
 **Quota enforcement is soft at submission time.** Quota checks are performed by the Submission Handler reading the informer cache immediately before writing the `ResourceRequest`. Two near-simultaneous `create` submissions from the same user could both observe the same cache state, both pass the quota check, and both succeed — the cache has a finite resync window and no per-submission write lock exists. There is no controller-side quota re-enforcement. This is an accepted trade-off: quota is a governance guardrail, not a security control, and the race window is narrow in practice. Operators requiring hard quota enforcement should add a validating admission webhook on `ResourceRequest` that counts existing objects at write time via the API server.
 

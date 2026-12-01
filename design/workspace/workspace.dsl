@@ -32,7 +32,7 @@ workspace "Resource Portal" "C4 diagrams — Resource Portal v9. Self-service po
 
             # ── Containers ───────────────────────────────────────────────────
 
-            webApp = container "Web Application" "Server-side rendered monolith. Handles HTTP sessions, renders UI, resolves approver list at submission time, and maintains a local informer cache for live resource state." {
+            webApp = container "Web Application" "Server-side rendered monolith. Handles HTTP sessions, renders UI, resolves approver list at submission time, and maintains a read-only local informer cache for live resource state (Web App service account: get/list/watch only)." {
                 tags "Container WebApp"
                 technology "HTTPS"
             }
@@ -60,6 +60,11 @@ workspace "Resource Portal" "C4 diagrams — Resource Portal v9. Self-service po
             admissionWebhook = container "ResourceRequest Admission Webhook" "ValidatingAdmissionWebhook on ResourceRequest CREATE. Verifies approval policy snapshot, approver data, targetCRD, targetCluster, and requester identity against the ResourceCatalogue entry. failurePolicy: Fail." {
                 tags "Container Webhook"
                 technology "Go, Kubernetes admission webhook"
+            }
+
+            statusPolicy = container "ResourceRequest Status Policy" "ValidatingAdmissionPolicy (CEL) on ResourceRequest UPDATE and status subresource. Evaluated in the API server; no separate deployment. For every identity except the controller service account, only a single new, eligible approval decision on an active stage may be appended to status.approvalStages[].decisions. failurePolicy: Fail." {
+                tags "Container Webhook"
+                technology "ValidatingAdmissionPolicy, CEL"
             }
 
             mailRelay = container "Mail Relay" "SMTP relay. Delivers state-change notifications to requesters on provisioned and failed transitions." {
@@ -111,6 +116,8 @@ workspace "Resource Portal" "C4 diagrams — Resource Portal v9. Self-service po
         admissionWebhook   -> resourceCatalogueCRD   "Reads ResourceCatalogue entry to verify policy snapshot and field equality" {
             tags "WebhookCRD"
         }
+        platformInfra      -> statusPolicy           "Evaluates synchronously on ResourceRequest UPDATE and status UPDATE (ValidatingAdmissionPolicyBinding)"
+
         admissionWebhook   -> platformInfra          "Reads Rancher cluster objects to verify clusterSelector membership and teamLabel resolution"
     }
 

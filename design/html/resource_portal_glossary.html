@@ -602,6 +602,12 @@ A 128-bit identifier represented as 32 hexadecimal characters in the 8-4-4-4-12 
 Kubernetes UIDs are UUIDs.
 The 36-character UUID length is the basis for the constraint <code>len(instanceNamePrefix) + 36 ≤ 63</code> that governs CRD target instance naming.</p>
 </dd>
+<dt class="hdlist1">VAP</dt>
+<dd>
+<p>ValidatingAdmissionPolicy.
+A Kubernetes mechanism (stable since v1.30) that validates API requests inside the API server using CEL expressions, without a separate webhook process.
+In this system the <code>ResourceRequest Status Policy</code> is a VAP. It limits UPDATE and status writes on <code>ResourceRequest</code> so that a non-controller identity can only append one eligible approval decision to an active stage.</p>
+</dd>
 <dt class="hdlist1">VCS</dt>
 <dd>
 <p>Version Control System.
@@ -622,7 +628,7 @@ The human-readable data serialization format used for Kubernetes manifests, CRD 
 </div>
 <div id="footer">
 <div id="footer-text">
-Last updated 2026-06-28 06:32:51 UTC
+Last updated 2026-12-01 10:54:24 +0100
 </div>
 </div>
 </body>
