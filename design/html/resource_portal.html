@@ -500,7 +500,13 @@ Each section corresponds to a dedicated document and can be read independently, 
 <li><a href="#_brownfield_re_import_known_limitation">2.4.3. Brownfield re-import (known limitation)</a></li>
 </ul>
 </li>
-<li><a href="#_key_design_decisions_2">2.5. Key Design Decisions</a></li>
+<li><a href="#_local_development_environment">2.5. Local Development Environment</a>
+<ul class="sectlevel3">
+<li><a href="#_topology">2.5.1. Topology</a></li>
+<li><a href="#_podman">2.5.2. Podman</a></li>
+</ul>
+</li>
+<li><a href="#_key_design_decisions_2">2.6. Key Design Decisions</a></li>
 </ul>
 </li>
 <li><a href="#_resource_portal_component_diagrams">3. Resource Portal — Component Diagrams</a>
@@ -1498,7 +1504,112 @@ Optional <code>values</code>: allowlist of valid label values; if non-empty, a l
 </div>
 </div>
 <div class="sect2">
-<h3 id="_key_design_decisions_2">2.5. Key Design Decisions</h3>
+<h3 id="_local_development_environment">2.5. Local Development Environment</h3>
+<div class="paragraph">
+<p>Developers run the supporting pieces of the portal on their own machine using <a href="https://k3d.io">k3d</a> (k3s in a container) on top of Podman. The local environment provides a management cluster plus the two external services the portal depends on — an Identity Provider and a mail relay — so portal components can be developed and tested without access to shared infrastructure. The same <code>make</code> targets are used on every supported developer platform.</p>
+</div>
+<div class="sect3">
+<h4 id="_topology">2.5.1. Topology</h4>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 20%;">
+<col style="width: 20%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Component</th>
+<th class="tableblock halign-left valign-top">Runs as</th>
+<th class="tableblock halign-left valign-top">Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>k3d-mgmt</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">k3d cluster (one k3s server)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Management cluster. Hosts the portal CRDs and, as they are developed, the Web App, Approval Controller, Admission Webhook and Status Policy.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Keycloak</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Plain Podman container</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Local OIDC Identity Provider, started with a seeded realm: a requester, two approvers in different groups and a Platform Admin, plus a <code>groups</code> claim matching the <code>groupsClaim</code> used by <code>idpGroup</code> approvers.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Mailpit</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Plain Podman container</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">SMTP sink with a web UI. Replaces the Mail Relay so notifications can be inspected.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Keycloak and Mailpit are deliberately plain containers, not workloads inside the cluster: their configuration (realm import, ports) is easier to manage and reset with <code>podman</code> directly, and they can be started and stopped independently of the cluster. They share the Podman network of the management cluster so that cluster workloads can reach them by container name, and they publish their ports on the host for browsers and tools.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 20%;">
+<col style="width: 20%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Service</th>
+<th class="tableblock halign-left valign-top">Default host port</th>
+<th class="tableblock halign-left valign-top"><code>make</code> targets</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Management cluster</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Kubernetes API (assigned by k3d)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>dev-up</code>, <code>dev-down</code>, <code>dev-status</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Keycloak</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>8180</code> (the default <code>8080</code> is taken by the Structurizr documentation server)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>oidc-up</code>, <code>oidc-down</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Mailpit</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>8025</code> (web UI), <code>1025</code> (SMTP)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>mailpit-up</code>, <code>mailpit-down</code></p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The k3s image is pinned to Kubernetes 1.35. All images used locally must be multi-arch (<code>amd64</code> and <code>arm64</code>) so that arm64 hosts do not fall back to emulation. The Keycloak realm is committed to the repository and contains throwaway development credentials only.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_podman">2.5.2. Podman</h4>
+<div class="paragraph">
+<p>k3d talks to Podman through its Docker-compatible API socket (<code>DOCKER_HOST</code> pointing at the Podman socket). On hosts where Podman runs containers inside a Linux VM (<code>podman machine</code>), the socket is the machine&#8217;s; on hosts with native Podman it is the local user or system socket. Conventions for this project:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Dedicated machine.</strong> Where a VM is needed, the project uses its own machine, named <code>qm-dev</code> by default, so a developer&#8217;s existing Podman machine is left untouched. <code>PODMAN_MACHINE=&lt;name&gt;</code> selects another machine; <code>PODMAN_MACHINE=none</code> selects native Podman and no VM is used.</p>
+</li>
+<li>
+<p><strong>Rootful.</strong> The machine is created in rootful mode. k3s needs privileged containers and cgroup access that a rootless VM does not reliably provide. Native Podman hosts must likewise be able to run privileged containers.</p>
+</li>
+<li>
+<p><strong>Sizing.</strong> The machine (or host) provides at least 4 CPUs and 8 GiB RAM to containers.</p>
+</li>
+<li>
+<p><strong>No implicit changes.</strong> A preflight check runs before every <code>dev-up</code>. It verifies the tools, that the target machine exists and is running, and that it is rootful and large enough. It never modifies the host: on failure it explains the situation and prints the exact commands to fix it. <code>make machine-status</code> shows which machines exist, which one is targeted and how to change it. The machine is only created on request, with <code>make podman-machine</code>.</p>
+</li>
+<li>
+<p><strong>Podman everywhere.</strong> No target invokes <code>docker</code> directly.</p>
+</li>
+<li>
+<p><strong>Validation status.</strong> Podman support in k3d is community-maintained rather than first-class; the exact flag set and socket path are validated on first bring-up and recorded in the Makefile, not assumed.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_key_design_decisions_2">2.6. Key Design Decisions</h3>
 <div class="paragraph">
 <p><strong>Admission webhook closes the user-permission bypass gap.</strong> End Users hold <code>create</code> permission on <code>ResourceRequest</code> so the Web App can write as the logged-in user for the Kubernetes audit trail. That same permission allows a user to bypass the Web App and craft a forged <code>ResourceRequest</code> with a trivial approval policy. The <code>ResourceRequest Admission Webhook</code> closes this gap at the API server boundary: it independently re-derives and verifies the approval policy snapshot, resolved approver data, <code>targetCRD</code>, <code>targetCluster</code>, and <code>spec.requester</code> on every CREATE before the object is persisted. <code>failurePolicy: Fail</code> ensures a webhook outage blocks all submissions rather than silently permitting unvalidated writes. The webhook is deployed separately from the Web App to eliminate the conflict of interest between the primary writer and its own validator.</p>
 </div>
@@ -2134,7 +2245,7 @@ The human-readable data serialization format used for Kubernetes manifests, CRD 
 </div>
 <div id="footer">
 <div id="footer-text">
-Last updated 2026-11-30 11:29:57 +0100
+Last updated 2026-11-30 14:34:05 +0100
 </div>
 </div>
 </body>

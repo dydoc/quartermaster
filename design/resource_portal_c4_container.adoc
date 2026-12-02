@@ -409,7 +409,63 @@ A re-import tool would need to: discover existing CRD target instances on each t
 
 **Operational recommendation**: treat etcd backup as mandatory, not optional. The management cluster etcd is the sole source of truth for all portal state, including the full audit trail of `ResourceRequest` objects. Without an etcd backup, full portal state recovery after a management cluster loss is not possible.
 
+== Local Development Environment
+
+Developers run the supporting pieces of the portal on their own machine using https://k3d.io[k3d] (k3s in a container) on top of Podman. The local environment provides a management cluster plus the two external services the portal depends on — an Identity Provider and a mail relay — so portal components can be developed and tested without access to shared infrastructure. The same `make` targets are used on every supported developer platform.
+
+=== Topology
+
+[cols="1,1,3",options="header"]
+|===
+| Component | Runs as | Role
+
+| `k3d-mgmt`
+| k3d cluster (one k3s server)
+| Management cluster. Hosts the portal CRDs and, as they are developed, the Web App, Approval Controller, Admission Webhook and Status Policy.
+
+| Keycloak
+| Plain Podman container
+| Local OIDC Identity Provider, started with a seeded realm: a requester, two approvers in different groups and a Platform Admin, plus a `groups` claim matching the `groupsClaim` used by `idpGroup` approvers.
+
+| Mailpit
+| Plain Podman container
+| SMTP sink with a web UI. Replaces the Mail Relay so notifications can be inspected.
+|===
+
+Keycloak and Mailpit are deliberately plain containers, not workloads inside the cluster: their configuration (realm import, ports) is easier to manage and reset with `podman` directly, and they can be started and stopped independently of the cluster. They share the Podman network of the management cluster so that cluster workloads can reach them by container name, and they publish their ports on the host for browsers and tools.
+
+[cols="1,1,3",options="header"]
+|===
+| Service | Default host port | `make` targets
+
+| Management cluster
+| Kubernetes API (assigned by k3d)
+| `dev-up`, `dev-down`, `dev-status`
+
+| Keycloak
+| `8180` (the default `8080` is taken by the Structurizr documentation server)
+| `oidc-up`, `oidc-down`
+
+| Mailpit
+| `8025` (web UI), `1025` (SMTP)
+| `mailpit-up`, `mailpit-down`
+|===
+
+The k3s image is pinned to Kubernetes 1.35. All images used locally must be multi-arch (`amd64` and `arm64`) so that arm64 hosts do not fall back to emulation. The Keycloak realm is committed to the repository and contains throwaway development credentials only.
+
+=== Podman
+
+k3d talks to Podman through its Docker-compatible API socket (`DOCKER_HOST` pointing at the Podman socket). On hosts where Podman runs containers inside a Linux VM (`podman machine`), the socket is the machine's; on hosts with native Podman it is the local user or system socket. Conventions for this project:
+
+* *Dedicated machine.* Where a VM is needed, the project uses its own machine, named `qm-dev` by default, so a developer's existing Podman machine is left untouched. `PODMAN_MACHINE=<name>` selects another machine; `PODMAN_MACHINE=none` selects native Podman and no VM is used.
+* *Rootful.* The machine is created in rootful mode. k3s needs privileged containers and cgroup access that a rootless VM does not reliably provide. Native Podman hosts must likewise be able to run privileged containers.
+* *Sizing.* The machine (or host) provides at least 4 CPUs and 8 GiB RAM to containers.
+* *No implicit changes.* A preflight check runs before every `dev-up`. It verifies the tools, that the target machine exists and is running, and that it is rootful and large enough. It never modifies the host: on failure it explains the situation and prints the exact commands to fix it. `make machine-status` shows which machines exist, which one is targeted and how to change it. The machine is only created on request, with `make podman-machine`.
+* *Podman everywhere.* No target invokes `docker` directly.
+* *Validation status.* Podman support in k3d is community-maintained rather than first-class; the exact flag set and socket path are validated on first bring-up and recorded in the Makefile, not assumed.
+
 == Key Design Decisions
+
 
 **Admission webhook closes the user-permission bypass gap.** End Users hold `create` permission on `ResourceRequest` so the Web App can write as the logged-in user for the Kubernetes audit trail. That same permission allows a user to bypass the Web App and craft a forged `ResourceRequest` with a trivial approval policy. The `ResourceRequest Admission Webhook` closes this gap at the API server boundary: it independently re-derives and verifies the approval policy snapshot, resolved approver data, `targetCRD`, `targetCluster`, and `spec.requester` on every CREATE before the object is persisted. `failurePolicy: Fail` ensures a webhook outage blocks all submissions rather than silently permitting unvalidated writes. The webhook is deployed separately from the Web App to eliminate the conflict of interest between the primary writer and its own validator.
 
