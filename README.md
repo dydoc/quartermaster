@@ -46,6 +46,12 @@ The `.adoc` source files are plain text and readable as-is. Start with `design/r
 
 ---
 
+## Local development environment
+
+To run the supporting services locally (k3d management cluster, Keycloak, Mailpit on Podman), follow the quick start in [`dev/README.md`](dev/README.md).
+
+---
+
 ## Rebuilding the HTML (contributors)
 
 All `make` targets must be run from the `design/` directory.

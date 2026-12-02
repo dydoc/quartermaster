@@ -1,0 +1,20 @@
+# Management cluster: hosts the portal CRDs, Web App, Approval Controller,
+# Admission Webhook and Status Policy (see design/resource_portal_c4_container.adoc,
+# "Local Development Environment").
+#
+# The k3s image is NOT set here; the Makefile passes --image so that the
+# version is defined in exactly one place (K3S_IMAGE).
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: mgmt
+servers: 1
+agents: 0
+network: qm-dev          # shared with the Keycloak and Mailpit containers; created by the Makefile
+options:
+  k3s:
+    extraArgs:
+      # Keep the footprint small; add an ingress controller when a component needs one.
+      - arg: --disable=traefik
+        nodeFilters:
+          - server:*
