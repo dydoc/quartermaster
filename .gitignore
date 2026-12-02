@@ -16,3 +16,5 @@ design/exported/
 *.bak
 .structurizr
 
+
+*.DS_Store
