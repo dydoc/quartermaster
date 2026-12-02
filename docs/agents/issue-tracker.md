@@ -36,3 +36,13 @@ Used by `/wayfinder`. The **map** is a single epic with **child** beads as ticke
 - **Frontier query**: `bd ready --json`, scoped to the map's children (`--parent <map>`), dropping any with an assignee; first in map order wins.
 - **Claim**: `bd update <id> --claim`, the session's first write.
 - **Resolve**: `bd comment <id> "<answer>"`, then `bd close <id>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
+
+## Syncing beads state
+
+Issues live in the local Dolt DB, not in git branches. They sync through the git remote under `refs/dolt/data`, separate from code.
+
+- **First clone / new machine**: `bd bootstrap` (auto-detects and clones from the remote's `refs/dolt/data`). Preview with `bd bootstrap --dry-run`.
+- **Before starting work**: `bd dolt pull`.
+- **After changing issues**: `bd dolt commit`, then `bd dolt push`.
+- Don't treat `.beads/issues.jsonl` as the source of truth, and don't `bd import` during normal operation.
+- Agents don't push unless asked (see `AGENTS.md`).

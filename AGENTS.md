@@ -131,7 +131,7 @@ bd prime                # Refresh Beads context
 
 ### Issue tracker
 
-Issues tracked with beads (`bd` CLI). See `docs/agents/issue-tracker.md`.
+Issues tracked with beads (`bd` CLI). See `docs/agents/issue-tracker.md`, including how to sync beads state with the remote.
 
 ### Triage labels
 
