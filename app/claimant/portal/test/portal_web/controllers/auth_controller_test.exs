@@ -30,4 +30,23 @@ defmodule PortalWeb.AuthControllerTest do
     assert redirected_to(conn) == "/"
     assert :error = Portal.SessionStore.get(id)
   end
+
+  test "a stale CSRF token on a live session still deletes the server-side session", %{conn: conn} do
+    id =
+      Portal.SessionStore.put(
+        %{username: "bob", groups: [], access_token: "t", id_token: "id.jwt"},
+        60
+      )
+
+    conn =
+      conn
+      |> init_test_session(%{session_id: id})
+      |> with_csrf_enforced()
+      |> delete(~p"/auth/logout", %{"_csrf_token" => "stale"})
+
+    # the CSRF plug cleared the cookie, but the store entry (and its token) must go too
+    assert :error = Portal.SessionStore.get(id)
+    # no OIDC provider in tests: degrades to a local logout instead of crashing
+    assert redirected_to(conn) == "/"
+  end
 end

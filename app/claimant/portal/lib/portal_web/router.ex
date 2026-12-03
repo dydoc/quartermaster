@@ -20,6 +20,8 @@ defmodule PortalWeb.Router do
     plug :fetch_session
     plug :fetch_live_flash
     plug :put_root_layout, html: {PortalWeb.Layouts, :root}
+    # must run before the CSRF check, which may clear the session
+    plug PortalWeb.Plugs.StashSessionId
     plug :protect_from_forgery, with: :clear_session
     plug :put_secure_browser_headers
     plug PortalWeb.Plugs.FetchUser

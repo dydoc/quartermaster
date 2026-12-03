@@ -52,7 +52,9 @@ defmodule PortalWeb.AuthController do
   end
 
   def logout(conn, _params) do
-    session_id = get_session(conn, :session_id)
+    # Taken before the CSRF plug could clear the cookie session, so a stale or
+    # invalid CSRF token still ends the server-side session and the Keycloak one.
+    session_id = conn.private[:portal_session_id]
 
     # read before deleting: the ID token is the hint Keycloak needs
     user =

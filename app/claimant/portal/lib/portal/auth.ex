@@ -120,13 +120,21 @@ defmodule Portal.Auth do
         uri -> %{post_logout_redirect_uri: uri}
       end
 
-    case Oidcc.initiate_logout_url(id_token, @provider, config(:client_id), opts) do
+    case initiate_logout(id_token, opts) do
       {:ok, url} -> {:ok, IO.iodata_to_binary(url)}
       {:error, _} -> :error
     end
   end
 
   def logout_url(_), do: :error
+
+  # The provider worker may not be running (still starting, crashed, or tests):
+  # a failed logout URL must degrade to a local logout, never crash the request.
+  defp initiate_logout(id_token, opts) do
+    Oidcc.initiate_logout_url(id_token, @provider, config(:client_id), opts)
+  catch
+    :exit, _ -> {:error, :provider_unavailable}
+  end
 
   def user_from_claims(claims, access_token) do
     %{

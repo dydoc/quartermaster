@@ -8,6 +8,18 @@ defmodule Portal.Gateway do
   uses *only* that token against the Kubernetes API.
 
   Tokens are never logged here; keep it that way.
+
+  ## 401 handling
+
+  A 401 can mean two different things, and only one of them is the user's
+  problem. The gateway contract is: a missing, expired or rejected *user* token
+  is answered with 401 and the JSON body `{"error": "user_token"}`; any other
+  401 means the shared bearer token was refused. They map to different errors:
+
+    * `{:error, :unauthorized}`: the user's token. Send them to login
+      (`PortalWeb.Plugs.RequireUser.session_expired/1`).
+    * `{:error, :gateway_unauthorized}`: our own configuration is wrong
+      (`GATEWAY_TOKEN`). Re-login cannot fix it, so do not redirect to login.
   """
 
   @doc "Supervisor children: the SSE consumer with polling fallback (skipped in tests)."
@@ -57,7 +69,10 @@ defmodule Portal.Gateway do
     do: {:ok, body}
 
   # The user's token expired or was rejected: the caller must send them to login.
-  defp handle({:ok, %Req.Response{status: 401}}), do: {:error, :unauthorized}
+  defp handle({:ok, %Req.Response{status: 401, body: %{"error" => "user_token"}}}),
+    do: {:error, :unauthorized}
+
+  defp handle({:ok, %Req.Response{status: 401}}), do: {:error, :gateway_unauthorized}
   defp handle({:ok, %Req.Response{status: 403, body: body}}), do: {:error, {:forbidden, body}}
   defp handle({:ok, %Req.Response{status: 404}}), do: {:error, :not_found}
 

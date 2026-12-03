@@ -21,7 +21,6 @@ defmodule Portal.Gateway.EventStream do
   alias Portal.Gateway.SSE
 
   @topic "gateway:events"
-  @sse_retry_ms 30_000
 
   def topic, do: @topic
 
@@ -32,7 +31,10 @@ defmodule Portal.Gateway.EventStream do
 
   @impl true
   def init(_opts) do
-    {:ok, %{mode: :connecting, task: nil}, {:continue, :connect}}
+    # task: the SSE reader. poll_timer: the single pending :poll timer.
+    # poll_task: the poll in flight (at most one, so a slow gateway can't pile up requests).
+    state = %{mode: :connecting, task: nil, poll_timer: nil, poll_task: nil}
+    {:ok, state, {:continue, :connect}}
   end
 
   @impl true
@@ -51,12 +53,19 @@ defmodule Portal.Gateway.EventStream do
   end
 
   def handle_info(:poll, %{mode: :polling} = state) do
-    poll()
-    schedule_poll()
-    {:noreply, state}
+    {:noreply, state |> start_poll() |> schedule_poll()}
   end
 
   def handle_info(:retry_sse, %{mode: :polling} = state), do: {:noreply, start_sse(state)}
+
+  # the poll task finished (reply message) or died
+  def handle_info({ref, _result}, %{poll_task: %Task{ref: ref}} = state) do
+    Process.demonitor(ref, [:flush])
+    {:noreply, %{state | poll_task: nil}}
+  end
+
+  def handle_info({:DOWN, ref, :process, _pid, _reason}, %{poll_task: %Task{ref: ref}} = state),
+    do: {:noreply, %{state | poll_task: nil}}
 
   # stale messages from an earlier attempt, or timers after a mode change
   def handle_info(_other, state), do: {:noreply, state}
@@ -71,7 +80,8 @@ defmodule Portal.Gateway.EventStream do
         send(parent, {:sse_ended, ref, reason})
       end)
 
-    %{state | task: {pid, ref}, mode: :connecting}
+    # SSE takes over: stop polling so the loops can never stack up
+    %{cancel_poll_timer(state) | task: {pid, ref}, mode: :connecting}
   end
 
   defp stream(parent, ref) do
@@ -118,11 +128,19 @@ defmodule Portal.Gateway.EventStream do
   end
 
   defp fall_back(state) do
-    poll()
-    schedule_poll()
-    Process.send_after(self(), :retry_sse, @sse_retry_ms)
+    Process.send_after(self(), :retry_sse, Gateway.config(:sse_retry_ms, 30_000))
+
     %{state | mode: :polling}
+    |> start_poll()
+    |> schedule_poll()
   end
+
+  # Runs a poll in a task so a slow gateway cannot block this process (and its
+  # callers, e.g. mode/0). Skipped while the previous poll is still in flight.
+  defp start_poll(%{poll_task: nil} = state),
+    do: %{state | poll_task: Task.async(&poll/0)}
+
+  defp start_poll(state), do: state
 
   defp poll do
     with {:ok, requests} <- Gateway.list_requests(),
@@ -135,6 +153,8 @@ defmodule Portal.Gateway.EventStream do
     else
       {:error, reason} -> Logger.warning("gateway poll failed: #{inspect(reason, limit: 3)}")
     end
+  rescue
+    error -> Logger.warning("gateway poll crashed: #{Exception.message(error)}")
   end
 
   # k8s list responses are %{"items" => [...]}
@@ -142,6 +162,17 @@ defmodule Portal.Gateway.EventStream do
   defp items(list) when is_list(list), do: list
   defp items(_), do: []
 
-  defp schedule_poll,
-    do: Process.send_after(self(), :poll, Gateway.config(:poll_interval_ms, 2000))
+  # Always cancels the previous timer first: there is exactly one poll chain.
+  defp schedule_poll(state) do
+    state = cancel_poll_timer(state)
+    timer = Process.send_after(self(), :poll, Gateway.config(:poll_interval_ms, 2000))
+    %{state | poll_timer: timer}
+  end
+
+  defp cancel_poll_timer(%{poll_timer: nil} = state), do: state
+
+  defp cancel_poll_timer(%{poll_timer: timer} = state) do
+    Process.cancel_timer(timer)
+    %{state | poll_timer: nil}
+  end
 end

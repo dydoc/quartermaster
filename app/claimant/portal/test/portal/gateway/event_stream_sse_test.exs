@@ -2,8 +2,10 @@ defmodule Portal.Gateway.EventStreamSSETest do
   @moduledoc """
   Exercises the SSE consumer over a real HTTP connection (a local Bandit server
   streaming chunked events), unlike event_stream_test.exs which stubs the
-  transport. Proves incremental parsing across chunk boundaries and that the
-  shared bearer token is sent.
+  transport. Proves events are rebroadcast over a real connection and that the
+  shared bearer token is sent. Parsing across chunk boundaries is covered
+  deterministically in sse_test.exs, since TCP does not guarantee that two
+  writes arrive as two reads.
   """
   use ExUnit.Case, async: false
 
@@ -13,36 +15,38 @@ defmodule Portal.Gateway.EventStreamSSETest do
     @behaviour Plug
     import Plug.Conn
 
-    def init(opts), do: opts
+    def init(test_pid), do: test_pid
 
-    def call(%{request_path: "/events"} = conn, _opts) do
+    def call(%{request_path: "/events"} = conn, test_pid) do
       if get_req_header(conn, "authorization") == ["Bearer sse-test-token"] do
         conn = conn |> put_resp_content_type("text/event-stream") |> send_chunked(200)
 
-        # one event deliberately split across two chunks, plus a keep-alive comment
-        {:ok, conn} = chunk(conn, "event: request\ndata: {\"na")
-        Process.sleep(50)
+        {:ok, conn} = chunk(conn, "event: request\ndata: {\"name\":\"r1\"}\n\n")
 
         {:ok, conn} =
-          chunk(
-            conn,
-            "me\":\"r1\"}\n\n: keep-alive\n\nevent: provisioned\ndata: {\"name\":\"p1\"}\n\n"
-          )
+          chunk(conn, ": keep-alive\n\nevent: provisioned\ndata: {\"name\":\"p1\"}\n\n")
 
-        # keep the stream open until the test is done
-        Process.sleep(2_000)
+        # keep the stream open until the test says it is done
+        send(test_pid, {:events_sent, self()})
+
+        receive do
+          :stop -> :ok
+        end
+
         conn
       else
         send_resp(conn, 401, "")
       end
     end
 
-    def call(conn, _opts), do: send_resp(conn, 404, "")
+    def call(conn, _test_pid), do: send_resp(conn, 404, "")
   end
 
   setup do
     {:ok, server} =
-      start_supervised({Bandit, plug: SSEPlug, port: 0, ip: :loopback, startup_log: false})
+      start_supervised(
+        {Bandit, plug: {SSEPlug, self()}, port: 0, ip: :loopback, startup_log: false}
+      )
 
     {:ok, {_ip, port}} = ThousandIsland.listener_info(server)
 
@@ -63,11 +67,15 @@ defmodule Portal.Gateway.EventStreamSSETest do
     :ok
   end
 
-  test "rebroadcasts events across chunk boundaries and reports :sse mode" do
+  test "rebroadcasts streamed events over a real connection and reports :sse mode" do
     start_supervised!(EventStream)
 
     assert_receive {:gateway_event, %{event: "request", data: %{"name" => "r1"}}}, 3_000
     assert_receive {:gateway_event, %{event: "provisioned", data: %{"name" => "p1"}}}, 3_000
     assert EventStream.mode() == :sse
+
+    # let the server-side handler finish so shutdown is immediate
+    assert_receive {:events_sent, handler}
+    send(handler, :stop)
   end
 end
