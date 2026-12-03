@@ -144,7 +144,7 @@ Override on the command line or in the environment, e.g. `make oidc-up KEYCLOAK_
 
 ## Local Keycloak realm (`idp/realm.json`)
 
-Realm `portal`, client `resource-portal` (public, PKCE, redirect `http://localhost:8000/*`).
+Realm `portal`, client `claimant` (public, PKCE, redirect `http://localhost:8000/*`).
 Groups are returned in the `groups` claim without the leading `/`.
 
 **Throwaway credentials, for local development only. Never reuse them anywhere else.**
