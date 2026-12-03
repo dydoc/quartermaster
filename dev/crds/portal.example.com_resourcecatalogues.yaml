@@ -53,6 +53,7 @@ spec:
                   groupsClaim:
                     description: GroupsClaim is the OIDC claim checked for group membership
                       at approval time.
+                    maxLength: 64
                     type: string
                   stages:
                     items:
@@ -84,7 +85,9 @@ spec:
                                 description: Group IDs (idpGroup), user identities
                                   (explicitUsers) or label-value allowlist (teamLabel).
                                 items:
+                                  maxLength: 256
                                   type: string
+                                maxItems: 20
                                 type: array
                             required:
                             - type
@@ -94,15 +97,19 @@ spec:
                                 explicitUsers
                               rule: self.type == 'teamLabel' || (has(self.values)
                                 && size(self.values) >= 1)
+                          maxItems: 10
                           minItems: 1
                           type: array
                         dependsOn:
                           description: DependsOn lists earlier stages that must complete
                             first; empty means active on submission.
                           items:
+                            maxLength: 63
                             type: string
+                          maxItems: 10
                           type: array
                         name:
+                          maxLength: 63
                           pattern: ^[a-z][a-z0-9-]*$
                           type: string
                         requiredApprovals:
@@ -114,11 +121,20 @@ spec:
                       - name
                       - requiredApprovals
                       type: object
+                    maxItems: 10
                     minItems: 1
                     type: array
                 required:
                 - stages
                 type: object
+                x-kubernetes-validations:
+                - message: stage names must be unique
+                  rule: self.stages.all(s, self.stages.filter(t, t.name == s.name).size()
+                    == 1)
+                - message: groupsClaim is required when any stage uses a group-type
+                    approver
+                  rule: '!self.stages.exists(s, s.approvers.exists(a, a.type != ''explicitUsers''))
+                    || (has(self.groupsClaim) && size(self.groupsClaim) > 0)'
               clusterSelector:
                 description: ClusterSelector selects eligible target clusters at submission
                   time.

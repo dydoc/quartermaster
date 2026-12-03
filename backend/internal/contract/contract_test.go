@@ -181,6 +181,14 @@ func TestCatalogueConstraints(t *testing.T) {
 			stages[0].(map[string]any)["name"] = "Stage_A"
 			_ = unstructured.SetNestedSlice(u.Object, stages, "spec", "approvalPolicy", "stages")
 		}, "name"},
+		"duplicate stage names": {func(u *unstructured.Unstructured) {
+			stages, _, _ := unstructured.NestedSlice(u.Object, "spec", "approvalPolicy", "stages")
+			stages[1].(map[string]any)["name"] = "stage-a"
+			_ = unstructured.SetNestedSlice(u.Object, stages, "spec", "approvalPolicy", "stages")
+		}, "stage names must be unique"},
+		"groups without groupsClaim": {func(u *unstructured.Unstructured) {
+			unstructured.RemoveNestedField(u.Object, "spec", "approvalPolicy", "groupsClaim")
+		}, "groupsClaim is required"},
 		"idpGroup without values": {func(u *unstructured.Unstructured) {
 			stages, _, _ := unstructured.NestedSlice(u.Object, "spec", "approvalPolicy", "stages")
 			stages[0].(map[string]any)["approvers"] = []any{map[string]any{"type": "idpGroup"}}

@@ -36,6 +36,8 @@ type Approver struct {
 	Type ApproverType `json:"type"`
 	// Group IDs (idpGroup), user identities (explicitUsers) or label-value allowlist (teamLabel).
 	// +optional
+	// +kubebuilder:validation:MaxItems=20
+	// +kubebuilder:validation:items:MaxLength=256
 	Values []string `json:"values,omitempty"`
 	// LabelKey is the cluster label read for teamLabel (default portal.example.com/team). Stretch.
 	// +optional
@@ -48,22 +50,30 @@ type Approver struct {
 // ApprovalStagePolicy is one stage of the approval DAG.
 type ApprovalStagePolicy struct {
 	// +kubebuilder:validation:Pattern=`^[a-z][a-z0-9-]*$`
+	// +kubebuilder:validation:MaxLength=63
 	Name string `json:"name"`
 	// DependsOn lists earlier stages that must complete first; empty means active on submission.
 	// +optional
+	// +kubebuilder:validation:MaxItems=10
+	// +kubebuilder:validation:items:MaxLength=63
 	DependsOn []string `json:"dependsOn,omitempty"`
 	// +kubebuilder:validation:Minimum=1
 	RequiredApprovals int32 `json:"requiredApprovals"`
 	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=10
 	Approvers []Approver `json:"approvers"`
 }
 
 // ApprovalPolicy is the multi-stage approval policy of a catalogue entry.
+// +kubebuilder:validation:XValidation:rule="self.stages.all(s, self.stages.filter(t, t.name == s.name).size() == 1)",message="stage names must be unique"
+// +kubebuilder:validation:XValidation:rule="!self.stages.exists(s, s.approvers.exists(a, a.type != 'explicitUsers')) || (has(self.groupsClaim) && size(self.groupsClaim) > 0)",message="groupsClaim is required when any stage uses a group-type approver"
 type ApprovalPolicy struct {
 	// GroupsClaim is the OIDC claim checked for group membership at approval time.
 	// +optional
+	// +kubebuilder:validation:MaxLength=64
 	GroupsClaim string `json:"groupsClaim,omitempty"`
 	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=10
 	Stages []ApprovalStagePolicy `json:"stages"`
 }
 
