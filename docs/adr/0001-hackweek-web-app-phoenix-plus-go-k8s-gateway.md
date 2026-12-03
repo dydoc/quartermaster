@@ -31,7 +31,7 @@ User -OIDC-> Portal UI --HTTP/JSON + SSE--> K8s Gateway --> Kubernetes API <-- A
 - The Portal UI and the Approval Controller never talk directly; they
   communicate only through the three CRDs (`ResourceCatalogue`,
   `ResourceRequest`, `ProvisionedResource`).
-- Gateway and controller share one Go module (`backend/`) and the CRD types
+- Gateway and controller share one Go module (`app/backend/`) and the CRD types
   but are separate binaries. Only the gateway handles user tokens; only the
   controller provisions resources.
 - In discussion, say "gateway" or "controller" rather than "the backend".
@@ -42,7 +42,7 @@ The Web App is two processes:
 
 - **Phoenix** owns OIDC login/session, the Approver Resolver (`idpGroup`,
   `explicitUsers`), `parameterSchema` validation, handlers and all UI.
-- **Go k8s gateway** (`backend/cmd/gateway`) owns the informer for
+- **Go k8s gateway** (`app/backend/cmd/gateway`) owns the informer for
   `ResourceRequest`, `ProvisionedResource` and `ResourceCatalogue`, serves
   reads from cache, streams changes over SSE, and performs writes with the
   user's forwarded OIDC token. It contains no business logic.
@@ -53,7 +53,7 @@ changes; `POST /requests`, `POST /requests/:name/decisions` for writes
 not a second API schema. Phoenix falls back to polling list endpoints if SSE
 misbehaves.
 
-Gateway lives in the same Go module as the Approval Controller (`backend/`) so
+Gateway lives in the same Go module as the Approval Controller (`app/backend/`) so
 it shares CRD types.
 
 ## Consequences

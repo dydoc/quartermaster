@@ -1,0 +1,23 @@
+<Layouts.app flash={@flash} current_user={@current_user}>
+  <div class="mx-auto max-w-xl py-16 space-y-6">
+    <h1 class="text-3xl font-semibold">Resource Portal</h1>
+
+    <%= if @current_user do %>
+      <div id="current-user" class="space-y-1">
+        <p>
+          Signed in as <strong>{@current_user.username}</strong>
+        </p>
+        <p :if={@current_user.groups != []} class="text-sm opacity-70">
+          Groups: {Enum.join(@current_user.groups, ", ")}
+        </p>
+      </div>
+
+      <.link href={~p"/auth/logout"} method="delete" class="btn btn-outline">
+        Sign out
+      </.link>
+    <% else %>
+      <p>Request and approve infrastructure resources.</p>
+      <.link href={~p"/auth/login"} class="btn btn-primary">Sign in</.link>
+    <% end %>
+  </div>
+</Layouts.app>

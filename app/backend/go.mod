@@ -1,4 +1,4 @@
-module github.com/dydoc/quartermaster/backend
+module github.com/dydoc/quartermaster/app/backend
 
 go 1.26.3
 

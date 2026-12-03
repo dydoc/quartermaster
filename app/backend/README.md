@@ -1,12 +1,12 @@
-# backend/
+# app/backend/
 
 Go module shared by the gateway and the Approval Controller (ADR 0001).
 
 - `api/v1`: portal CRD types (`portal.example.com/v1`): `ResourceCatalogue` (cluster-scoped), `ResourceRequest` and `ProvisionedResource` (namespaced, status subresource). Markers carry the CEL rules.
 - `api/demo/v1`: stub `DemoResource` target CRD (`demo.portal.example.com/v1`).
 - `cmd/{controller,gateway,demo-target}`: placeholders; later tickets fill them.
-- `../dev/crds/`: generated CRD YAML. **Commit it** after any type change: `make crds`.
-- `../dev/fixtures/`: demo catalogue entry, one `ResourceRequest` per phase, one `ProvisionedResource`. All live in namespace `portal`.
+- `../../dev/crds/`: generated CRD YAML. **Commit it** after any type change: `make crds`.
+- `../../dev/fixtures/`: demo catalogue entry, one `ResourceRequest` per phase, one `ProvisionedResource`. All live in namespace `portal`.
 
 ```sh
 make crds       # regenerate DeepCopy + CRD YAML
