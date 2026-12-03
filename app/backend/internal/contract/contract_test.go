@@ -24,7 +24,7 @@ var c client.Client
 var skipReason string
 
 var (
-	devDir      = filepath.Join("..", "..", "..", "dev")
+	devDir      = filepath.Join("..", "..", "..", "..", "dev")
 	fixturesDir = filepath.Join(devDir, "fixtures")
 )
 

@@ -1,6 +1,6 @@
-# backend/Makefile: Go module shared by the gateway and the Approval Controller.
+# app/backend/Makefile: Go module shared by the gateway and the Approval Controller.
 CONTROLLER_GEN ?= go run sigs.k8s.io/controller-tools/cmd/controller-gen@v0.20.1
-CRD_DIR        := ../dev/crds
+CRD_DIR        := ../../dev/crds
 KUBECTL_BIN    ?= kubectl
 # fixtures only ever talk to this context (k3d-mgmt per dev/README.md); override per developer
 EXPECTED_CONTEXT ?= k3d-mgmt
@@ -27,9 +27,9 @@ check-context: # refuse to run unless kubeconfig points at the expected, reachab
 fixtures: check-context ## Apply CRDs + fixtures to the cluster in $$KUBECONFIG (see dev/README.md)
 	$(KUBECTL) apply -f $(CRD_DIR)
 	$(KUBECTL) wait --for=condition=Established crd --all --timeout=30s
-	$(KUBECTL) apply -f ../dev/fixtures/ -R
+	$(KUBECTL) apply -f ../../dev/fixtures/ -R
 	@# status is a subresource, so a plain apply drops it: write it separately
-	@for f in ../dev/fixtures/requests/*.yaml ../dev/fixtures/20-provisioned.yaml; do \
+	@for f in ../../dev/fixtures/requests/*.yaml ../../dev/fixtures/20-provisioned.yaml; do \
 	  $(KUBECTL) apply --server-side --force-conflicts --subresource=status -f $$f || exit 1; done
 
 test: ## Run tests (contract tests need envtest assets, else they skip)
