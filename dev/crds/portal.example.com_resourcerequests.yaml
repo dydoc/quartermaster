@@ -1,0 +1,342 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.20.1
+  name: resourcerequests.portal.example.com
+spec:
+  group: portal.example.com
+  names:
+    kind: ResourceRequest
+    listKind: ResourceRequestList
+    plural: resourcerequests
+    shortNames:
+    - rr
+    singular: resourcerequest
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.resourceType
+      name: Type
+      type: string
+    - jsonPath: .spec.action
+      name: Action
+      type: string
+    - jsonPath: .spec.requester
+      name: Requester
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    name: v1
+    schema:
+      openAPIV3Schema:
+        description: ResourceRequest is the full lifecycle of one request.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: ResourceRequestSpec is immutable after creation (each governance
+              field carries a CEL rule).
+            properties:
+              action:
+                description: RequestAction is what a ResourceRequest asks for.
+                enum:
+                - create
+                - update
+                - delete
+                type: string
+                x-kubernetes-validations:
+                - message: action is immutable
+                  rule: self == oldSelf
+              approvalPolicy:
+                description: ApprovalPolicy is a snapshot from the catalogue.
+                properties:
+                  groupsClaim:
+                    description: GroupsClaim is the OIDC claim checked for group membership
+                      at approval time.
+                    type: string
+                  stages:
+                    items:
+                      description: ApprovalStagePolicy is one stage of the approval
+                        DAG.
+                      properties:
+                        approvers:
+                          items:
+                            description: Approver is one entry in a stage's approver
+                              pool.
+                            properties:
+                              groupClaimTemplate:
+                                description: GroupClaimTemplate maps a team label
+                                  value to a group id, using {team}. Stretch.
+                                type: string
+                              labelKey:
+                                description: LabelKey is the cluster label read for
+                                  teamLabel (default portal.example.com/team). Stretch.
+                                type: string
+                              type:
+                                description: ApproverType selects how an approver
+                                  entry is interpreted.
+                                enum:
+                                - idpGroup
+                                - explicitUsers
+                                - teamLabel
+                                type: string
+                              values:
+                                description: Group IDs (idpGroup), user identities
+                                  (explicitUsers) or label-value allowlist (teamLabel).
+                                items:
+                                  type: string
+                                type: array
+                            required:
+                            - type
+                            type: object
+                            x-kubernetes-validations:
+                            - message: values is required (min 1) for idpGroup and
+                                explicitUsers
+                              rule: self.type == 'teamLabel' || (has(self.values)
+                                && size(self.values) >= 1)
+                          minItems: 1
+                          type: array
+                        dependsOn:
+                          description: DependsOn lists earlier stages that must complete
+                            first; empty means active on submission.
+                          items:
+                            type: string
+                          type: array
+                        name:
+                          pattern: ^[a-z][a-z0-9-]*$
+                          type: string
+                        requiredApprovals:
+                          format: int32
+                          minimum: 1
+                          type: integer
+                      required:
+                      - approvers
+                      - name
+                      - requiredApprovals
+                      type: object
+                    minItems: 1
+                    type: array
+                required:
+                - stages
+                type: object
+                x-kubernetes-validations:
+                - message: approvalPolicy is immutable
+                  rule: self == oldSelf
+              approvalStages:
+                description: ApprovalStages is resolved per-stage approver data.
+                items:
+                  description: ResolvedStage is per-stage approval data resolved at
+                    submission by the Approver Resolver.
+                  properties:
+                    name:
+                      type: string
+                    requiredApprovals:
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    resolvedGroups:
+                      items:
+                        type: string
+                      type: array
+                    resolvedUsers:
+                      items:
+                        type: string
+                      type: array
+                  required:
+                  - name
+                  - requiredApprovals
+                  type: object
+                minItems: 1
+                type: array
+                x-kubernetes-validations:
+                - message: approvalStages is immutable
+                  rule: self == oldSelf
+              parameterSchema:
+                description: ParameterSchema is a snapshot of the catalogue schema,
+                  for audit.
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+                x-kubernetes-validations:
+                - message: parameterSchema is immutable
+                  rule: self == oldSelf
+              parameters:
+                description: Parameters is the desired configuration.
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+                x-kubernetes-validations:
+                - message: parameters is immutable
+                  rule: self == oldSelf
+              previousGeneration:
+                description: PreviousGeneration is the ProvisionedResource generation
+                  at snapshot time (update only).
+                format: int64
+                type: integer
+              previousParameters:
+                description: PreviousParameters snapshots current config (update only).
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+              requester:
+                description: Requester is the OIDC identity of the submitter.
+                minLength: 1
+                type: string
+                x-kubernetes-validations:
+                - message: requester is immutable
+                  rule: self == oldSelf
+              resourceType:
+                description: ResourceType is the ResourceCatalogue entry name.
+                type: string
+                x-kubernetes-validations:
+                - message: resourceType is immutable
+                  rule: self == oldSelf
+              targetCRD:
+                description: TargetCRD is a snapshot from the catalogue.
+                properties:
+                  group:
+                    type: string
+                  instanceNamePrefix:
+                    description: |-
+                      InstanceNamePrefix is prepended to the create request UID to name the target instance.
+                      Include the separator, e.g. "demo-".
+                    type: string
+                    x-kubernetes-validations:
+                    - message: instanceNamePrefix + UID (36) must fit a 63-char DNS
+                        label
+                      rule: size(self) + 36 <= 63
+                  kind:
+                    type: string
+                  version:
+                    type: string
+                required:
+                - group
+                - instanceNamePrefix
+                - kind
+                - version
+                type: object
+                x-kubernetes-validations:
+                - message: targetCRD is immutable
+                  rule: self == oldSelf
+              targetCluster:
+                type: string
+                x-kubernetes-validations:
+                - message: targetCluster is immutable
+                  rule: self == oldSelf
+              targetRef:
+                description: TargetRef points at the ProvisionedResource an update/delete
+                  acts on.
+                properties:
+                  name:
+                    minLength: 1
+                    type: string
+                  uid:
+                    description: |-
+                      UID is a type that holds unique ID values, including UUIDs.  Because we
+                      don't ONLY use UUIDs, this is an alias to string.  Being a type captures
+                      intent and helps make sure that UIDs and names do not get conflated.
+                    type: string
+                required:
+                - name
+                - uid
+                type: object
+                x-kubernetes-validations:
+                - message: targetRef is immutable
+                  rule: self == oldSelf
+            required:
+            - action
+            - approvalPolicy
+            - approvalStages
+            - requester
+            - resourceType
+            - targetCRD
+            - targetCluster
+            type: object
+            x-kubernetes-validations:
+            - message: targetRef is required for update and delete
+              rule: self.action == 'create' || has(self.targetRef)
+          status:
+            description: 'ResourceRequestStatus: phase, state and failureReason are
+              controller-owned.'
+            properties:
+              approvalStages:
+                items:
+                  description: StageStatus is the approval state of one stage. Approvers
+                    append Decisions; the controller owns State.
+                  properties:
+                    decisions:
+                      items:
+                        description: Decision is one approve/reject action.
+                        properties:
+                          action:
+                            description: DecisionAction is an approver's choice.
+                            enum:
+                            - approve
+                            - reject
+                            type: string
+                          approver:
+                            type: string
+                          timestamp:
+                            format: date-time
+                            type: string
+                        required:
+                        - action
+                        - approver
+                        - timestamp
+                        type: object
+                      type: array
+                    name:
+                      type: string
+                    state:
+                      description: StageState is the state of one approval stage.
+                      enum:
+                      - pending
+                      - active
+                      - completed
+                      - rejected
+                      type: string
+                  required:
+                  - name
+                  - state
+                  type: object
+                type: array
+              failureReason:
+                type: string
+              notificationSent:
+                type: boolean
+              phase:
+                description: RequestPhase is the controller-owned lifecycle phase
+                  of a ResourceRequest.
+                enum:
+                - pending
+                - approved
+                - rejected
+                - provisioning
+                - provisioned
+                - rolling_back
+                - failed
+                - rollback_failed
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

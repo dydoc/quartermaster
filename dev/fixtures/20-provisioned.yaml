@@ -1,0 +1,24 @@
+# Result of rr-provisioned: the controller records it once the target is Ready.
+apiVersion: portal.example.com/v1
+kind: ProvisionedResource
+metadata:
+  name: demo-provisioned
+  namespace: portal
+  labels:
+    portal.example.com/resource-type: demo-resource
+    portal.example.com/created-by-request: 00000000-0000-0000-0000-000000000001
+  finalizers:
+    - portal.example.com/deprovisioning
+spec:
+  resourceType: demo-resource
+  targetCluster: local
+  targetRef:
+    group: demo.portal.example.com
+    version: v1
+    resource: demoresources
+    namespace: portal
+    name: demo-00000000-0000-0000-0000-000000000001
+  appliedParameters:
+    message: hello from provisioned
+status:
+  phase: provisioned

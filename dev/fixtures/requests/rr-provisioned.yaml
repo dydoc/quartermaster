@@ -1,0 +1,53 @@
+apiVersion: portal.example.com/v1
+kind: ResourceRequest
+metadata:
+  name: rr-provisioned
+  namespace: portal
+spec:
+  action: create
+  resourceType: demo-resource
+  targetCluster: local
+  targetCRD:
+    group: demo.portal.example.com
+    version: v1
+    kind: DemoResource
+    instanceNamePrefix: "demo-"
+  parameters:
+    message: hello from provisioned
+  approvalPolicy:
+    groupsClaim: groups
+    stages:
+      - name: stage-a
+        requiredApprovals: 1
+        approvers:
+          - type: idpGroup
+            values: [approvers-a]
+      - name: stage-b
+        dependsOn: [stage-a]
+        requiredApprovals: 1
+        approvers:
+          - type: idpGroup
+            values: [approvers-b]
+  approvalStages:
+    - name: stage-a
+      resolvedGroups: [approvers-a]
+      requiredApprovals: 1
+    - name: stage-b
+      resolvedGroups: [approvers-b]
+      requiredApprovals: 1
+  requester: alice@example.test
+status:
+  phase: provisioned
+  approvalStages:
+    - name: stage-a
+      state: completed
+      decisions:
+        - approver: bob@example.test
+          timestamp: "2026-12-03T10:00:00Z"
+          action: approve
+    - name: stage-b
+      state: completed
+      decisions:
+        - approver: carol@example.test
+          timestamp: "2026-12-03T10:00:00Z"
+          action: approve

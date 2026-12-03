@@ -1,0 +1,37 @@
+# One catalogue entry for the stub DemoResource: two sequential approval stages.
+# Users and groups come from dev/idp/realm.json (bob in approvers-a, carol in approvers-b).
+apiVersion: portal.example.com/v1
+kind: ResourceCatalogue
+metadata:
+  name: demo-resource
+spec:
+  displayName: Demo resource
+  description: Stub resource that becomes Ready a few seconds after provisioning.
+  targetCRD:
+    group: demo.portal.example.com
+    version: v1
+    kind: DemoResource
+    instanceNamePrefix: "demo-"
+  parameterSchema:
+    type: object
+    required: [message]
+    properties:
+      message:
+        type: string
+        minLength: 1
+        maxLength: 100
+        description: Text the demo resource carries.
+  approvalPolicy:
+    groupsClaim: groups
+    stages:
+      - name: stage-a
+        requiredApprovals: 1
+        approvers:
+          - type: idpGroup
+            values: [approvers-a]
+      - name: stage-b
+        dependsOn: [stage-a]
+        requiredApprovals: 1
+        approvers:
+          - type: idpGroup
+            values: [approvers-b]
