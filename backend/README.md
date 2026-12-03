@@ -15,7 +15,7 @@ make test       # contract tests against a real kube-apiserver (envtest)
 ```
 
 Contract tests need envtest assets (kube-apiserver, etcd); without `KUBEBUILDER_ASSETS` they skip.
-`make fixtures` is verified against an envtest apiserver (status is written); not yet run on the k3d cluster.
+`make fixtures` is verified on the k3d dev cluster (k3s v1.35) and on envtest: CRDs, fixtures and status all land.
 
 Immutable after create: every `ResourceRequest.spec` governance field (action, targetRef, resourceType, targetCluster, targetCRD, parameters, parameterSchema, approvalPolicy, approvalStages, requester). Not enforced by CEL (webhook/VAP, stretch): stage `dependsOn` ordering, requester/approver identity.
 
