@@ -20,13 +20,21 @@ import (
 
 var c client.Client
 
+// skipReason is set when envtest assets are missing; every test then skips visibly.
+var skipReason string
+
+var (
+	devDir      = filepath.Join("..", "..", "..", "dev")
+	fixturesDir = filepath.Join(devDir, "fixtures")
+)
+
 func TestMain(m *testing.M) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
-		println("KUBEBUILDER_ASSETS unset: skipping contract tests (make test sets it)")
-		os.Exit(0)
+		skipReason = "KUBEBUILDER_ASSETS unset (make test sets it)"
+		os.Exit(m.Run())
 	}
 	env := &envtest.Environment{
-		CRDDirectoryPaths:     []string{filepath.Join("..", "..", "..", "dev", "crds")},
+		CRDDirectoryPaths:     []string{filepath.Join(devDir, "crds")},
 		ErrorIfCRDPathMissing: true,
 	}
 	cfg, err := env.Start()
@@ -44,7 +52,10 @@ func TestMain(m *testing.M) {
 
 func load(t *testing.T, rel string) *unstructured.Unstructured {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "..", "dev", "fixtures", rel))
+	if skipReason != "" {
+		t.Skip(skipReason)
+	}
+	b, err := os.ReadFile(filepath.Join(fixturesDir, rel))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,11 +66,14 @@ func load(t *testing.T, rel string) *unstructured.Unstructured {
 	return u
 }
 
-// apply creates the object and then writes its status via the subresource,
+// createWithStatus creates the object and then writes its status via the subresource,
 // as the controller would.
-func apply(t *testing.T, u *unstructured.Unstructured) error {
+func createWithStatus(t *testing.T, u *unstructured.Unstructured) error {
 	t.Helper()
-	status, hasStatus, _ := unstructured.NestedMap(u.Object, "status")
+	status, hasStatus, err := unstructured.NestedMap(u.Object, "status")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := c.Create(context.Background(), u); err != nil {
 		return err
 	}
@@ -79,18 +93,43 @@ func ensureNamespace(t *testing.T) {
 	}
 }
 
+// mutateStages edits the catalogue/request approval stages in place.
+func mutateStages(u *unstructured.Unstructured, f func(stages []any)) {
+	stages, _, _ := unstructured.NestedSlice(u.Object, "spec", "approvalPolicy", "stages")
+	f(stages)
+	_ = unstructured.SetNestedSlice(u.Object, stages, "spec", "approvalPolicy", "stages")
+}
+
+// newRequest creates a fresh pending request named name and returns it.
+func newRequest(t *testing.T, name string) *unstructured.Unstructured {
+	t.Helper()
+	ensureNamespace(t)
+	u := load(t, "requests/rr-pending.yaml")
+	u.SetName(name)
+	if err := createWithStatus(t, u); err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
 func TestFixturesAreAdmitted(t *testing.T) {
 	ensureNamespace(t)
-	files, _ := filepath.Glob(filepath.Join("..", "..", "..", "dev", "fixtures", "*.yaml"))
-	reqs, _ := filepath.Glob(filepath.Join("..", "..", "..", "dev", "fixtures", "requests", "*.yaml"))
+	files, err := filepath.Glob(filepath.Join(fixturesDir, "*.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqs, err := filepath.Glob(filepath.Join(fixturesDir, "requests", "*.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, f := range append(files, reqs...) {
-		rel, _ := filepath.Rel(filepath.Join("..", "..", "..", "dev", "fixtures"), f)
+		rel, _ := filepath.Rel(fixturesDir, f)
 		if rel == "00-namespace.yaml" {
 			continue
 		}
 		t.Run(rel, func(t *testing.T) {
 			u := load(t, rel)
-			if err := apply(t, u); err != nil {
+			if err := createWithStatus(t, u); err != nil {
 				t.Fatalf("fixture rejected: %v", err)
 			}
 		})
@@ -108,12 +147,7 @@ func rejected(t *testing.T, err error, want string) {
 }
 
 func TestRequestImmutableGovernanceFields(t *testing.T) {
-	ensureNamespace(t)
-	u := load(t, "requests/rr-pending.yaml")
-	u.SetName("rr-immutable")
-	if err := apply(t, u); err != nil {
-		t.Fatal(err)
-	}
+	u := newRequest(t, "rr-immutable")
 	cases := map[string]struct {
 		path []string
 		val  any
@@ -140,12 +174,7 @@ func TestRequestImmutableGovernanceFields(t *testing.T) {
 }
 
 func TestRequestStatusPhaseEnum(t *testing.T) {
-	ensureNamespace(t)
-	u := load(t, "requests/rr-pending.yaml")
-	u.SetName("rr-bad-phase")
-	if err := apply(t, u); err != nil {
-		t.Fatal(err)
-	}
+	u := newRequest(t, "rr-bad-phase")
 	if err := unstructured.SetNestedField(u.Object, "bogus", "status", "phase"); err != nil {
 		t.Fatal(err)
 	}
@@ -172,27 +201,19 @@ func TestCatalogueConstraints(t *testing.T) {
 			_ = unstructured.SetNestedField(u.Object, strings.Repeat("p", 28), "spec", "targetCRD", "instanceNamePrefix")
 		}, "63-char"},
 		"requiredApprovals zero": {func(u *unstructured.Unstructured) {
-			stages, _, _ := unstructured.NestedSlice(u.Object, "spec", "approvalPolicy", "stages")
-			stages[0].(map[string]any)["requiredApprovals"] = int64(0)
-			_ = unstructured.SetNestedSlice(u.Object, stages, "spec", "approvalPolicy", "stages")
+			mutateStages(u, func(s []any) { s[0].(map[string]any)["requiredApprovals"] = int64(0) })
 		}, "requiredApprovals"},
 		"bad stage name": {func(u *unstructured.Unstructured) {
-			stages, _, _ := unstructured.NestedSlice(u.Object, "spec", "approvalPolicy", "stages")
-			stages[0].(map[string]any)["name"] = "Stage_A"
-			_ = unstructured.SetNestedSlice(u.Object, stages, "spec", "approvalPolicy", "stages")
+			mutateStages(u, func(s []any) { s[0].(map[string]any)["name"] = "Stage_A" })
 		}, "name"},
 		"duplicate stage names": {func(u *unstructured.Unstructured) {
-			stages, _, _ := unstructured.NestedSlice(u.Object, "spec", "approvalPolicy", "stages")
-			stages[1].(map[string]any)["name"] = "stage-a"
-			_ = unstructured.SetNestedSlice(u.Object, stages, "spec", "approvalPolicy", "stages")
+			mutateStages(u, func(s []any) { s[1].(map[string]any)["name"] = "stage-a" })
 		}, "stage names must be unique"},
 		"groups without groupsClaim": {func(u *unstructured.Unstructured) {
 			unstructured.RemoveNestedField(u.Object, "spec", "approvalPolicy", "groupsClaim")
 		}, "groupsClaim is required"},
 		"idpGroup without values": {func(u *unstructured.Unstructured) {
-			stages, _, _ := unstructured.NestedSlice(u.Object, "spec", "approvalPolicy", "stages")
-			stages[0].(map[string]any)["approvers"] = []any{map[string]any{"type": "idpGroup"}}
-			_ = unstructured.SetNestedSlice(u.Object, stages, "spec", "approvalPolicy", "stages")
+			mutateStages(u, func(s []any) { s[0].(map[string]any)["approvers"] = []any{map[string]any{"type": "idpGroup"}} })
 		}, "values is required"},
 	}
 	for name, tc := range cases {
