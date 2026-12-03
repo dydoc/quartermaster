@@ -144,8 +144,15 @@ Override on the command line or in the environment, e.g. `make oidc-up KEYCLOAK_
 
 ## Local Keycloak realm (`idp/realm.json`)
 
-Realm `portal`, client `claimant` (public, PKCE, redirect `http://localhost:8000/*`).
-Groups are returned in the `groups` claim without the leading `/`.
+Realm `portal`, client `claimant` (public, PKCE, redirect `http://localhost:8000/*`,
+post-logout redirect `http://localhost:8000/`).
+
+- Tokens carry `preferred_username`, `given_name`, `family_name`, `name`, `email`
+  and `email_verified` (the `profile` and `email` scopes) and `groups`, without
+  the leading `/`.
+- Access tokens last 30 minutes.
+- Keycloak imports the realm only into an empty database. After changing
+  `idp/realm.json`, run `make oidc-down oidc-up` to apply it.
 
 **Throwaway credentials, for local development only. Never reuse them anywhere else.**
 
