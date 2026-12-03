@@ -1,8 +1,9 @@
 # Claimant portal
 
-The Phoenix app (the "Portal UI" in `docs/adr/0001-*`). It handles OIDC login,
-the user session, and talks to the Go K8s gateway over HTTP/JSON plus SSE. It
-holds no Kubernetes client of its own.
+The Claimant web UI. It handles OIDC login and the user session, and talks to
+the K8s gateway over HTTP/JSON plus SSE. It has no Kubernetes client of its own.
+
+For how it works, read [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Run it locally
 
@@ -36,6 +37,7 @@ than use a localhost default.
 | Variable | Dev default | Purpose |
 |---|---|---|
 | `PORT` | `8000` | HTTP port |
+| `PHX_HOST` | – | Public hostname (*required* in prod; used for URLs and the WebSocket origin check) |
 | `OIDC_ISSUER` | `http://localhost:8180/realms/portal` | Keycloak realm URL (*required* in prod, must be https) |
 | `OIDC_CLIENT_ID` | `claimant` | Public client with PKCE (*required* in prod) |
 | `OIDC_REDIRECT_URI` | `http://localhost:8000/auth/callback` | Must be registered on the client (*required* in prod) |
