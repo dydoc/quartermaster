@@ -31,7 +31,7 @@ User -OIDC-> Portal UI --HTTP/JSON + SSE--> K8s Gateway --> Kubernetes API <-- A
 - The Portal UI and the Approval Controller never talk directly; they
   communicate only through the three CRDs (`ResourceCatalogue`,
   `ResourceRequest`, `ProvisionedResource`).
-- Gateway and controller share one Go module (`backend/`) and the CRD types
+- Gateway and controller share one Go module (`app/backend/`) and the CRD types
   but are separate binaries. Only the gateway handles user tokens; only the
   controller provisions resources.
 - In discussion, say "gateway" or "controller" rather than "the backend".
@@ -42,7 +42,7 @@ The Web App is two processes:
 
 - **Phoenix** owns OIDC login/session, the Approver Resolver (`idpGroup`,
   `explicitUsers`), `parameterSchema` validation, handlers and all UI.
-- **Go k8s gateway** (`backend/cmd/gateway`) owns the informer for
+- **Go k8s gateway** (`app/backend/cmd/gateway`) owns the informer for
   `ResourceRequest`, `ProvisionedResource` and `ResourceCatalogue`, serves
   reads from cache, streams changes over SSE, and performs writes with the
   user's forwarded OIDC token. It contains no business logic.
@@ -53,7 +53,7 @@ changes; `POST /requests`, `POST /requests/:name/decisions` for writes
 not a second API schema. Phoenix falls back to polling list endpoints if SSE
 misbehaves.
 
-Gateway lives in the same Go module as the Approval Controller (`backend/`) so
+Gateway lives in the same Go module as the Approval Controller (`app/backend/`) so
 it shares CRD types.
 
 ## Consequences
@@ -72,8 +72,11 @@ it shares CRD types.
 Enforced in the demo:
 - Writes to Kubernetes use the logged-in user's OIDC token only; the gateway
   never writes with its own service account.
-- CRD CEL: governance fields immutable (`approvalStages`, `action`), `phase`
-  enum validated.
+- CRD CEL: all `ResourceRequest.spec` governance fields immutable
+  (`action`, `targetRef`, `resourceType`, `targetCluster`, `targetCRD`,
+  `parameters`, `parameterSchema`, `approvalPolicy`, `approvalStages`,
+  `requester`), so approvers always see the final parameters; changing a
+  request means a new request. `phase` enum validated.
 - The controller derives `phase` itself, re-validates parameters against the
   current catalogue entry, and counts unique approver identities.
 - Phoenix filters reads per user (requester, or eligible approver); the
@@ -86,6 +89,10 @@ stretch Status Policy and Admission Webhook are built):
 - Approvers hold `patch` on `resourcerequests/status`, so they can write any
   status field directly via the API.
 - A user can create a `ResourceRequest` with a forged `spec.approvalStages`.
+
+- A bad catalogue entry is possible: stage `dependsOn` order and
+  `requiredApprovals` <= approver pool size are not checked (catalogue
+  webhook, stretch). The demo catalogue is one hand-written entry.
 
 Known gaps (out of scope for the demo): static shared token instead of mTLS
 between Phoenix and the gateway; no per-user read enforcement in the gateway;

@@ -1,0 +1,262 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.20.1
+  name: resourcecatalogues.portal.example.com
+spec:
+  group: portal.example.com
+  names:
+    kind: ResourceCatalogue
+    listKind: ResourceCatalogueList
+    plural: resourcecatalogues
+    shortNames:
+    - rcat
+    singular: resourcecatalogue
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.displayName
+      name: Display
+      type: string
+    name: v1
+    schema:
+      openAPIV3Schema:
+        description: ResourceCatalogue defines what can be requested. No status, no
+          controller.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: ResourceCatalogueSpec is admin-written configuration.
+            properties:
+              approvalPolicy:
+                description: ApprovalPolicy is the multi-stage approval policy of
+                  a catalogue entry.
+                properties:
+                  groupsClaim:
+                    description: GroupsClaim is the OIDC claim checked for group membership
+                      at approval time.
+                    maxLength: 64
+                    type: string
+                  stages:
+                    items:
+                      description: ApprovalStagePolicy is one stage of the approval
+                        DAG.
+                      properties:
+                        approvers:
+                          items:
+                            description: Approver is one entry in a stage's approver
+                              pool.
+                            properties:
+                              groupClaimTemplate:
+                                description: GroupClaimTemplate maps a team label
+                                  value to a group id, using {team}. Stretch.
+                                type: string
+                              labelKey:
+                                description: LabelKey is the cluster label read for
+                                  teamLabel (default portal.example.com/team). Stretch.
+                                type: string
+                              type:
+                                description: ApproverType selects how an approver
+                                  entry is interpreted.
+                                enum:
+                                - idpGroup
+                                - explicitUsers
+                                - teamLabel
+                                type: string
+                              values:
+                                description: Group IDs (idpGroup), user identities
+                                  (explicitUsers) or label-value allowlist (teamLabel).
+                                items:
+                                  maxLength: 256
+                                  type: string
+                                maxItems: 20
+                                type: array
+                            required:
+                            - type
+                            type: object
+                            x-kubernetes-validations:
+                            - message: values is required (min 1) for idpGroup and
+                                explicitUsers
+                              rule: self.type == 'teamLabel' || (has(self.values)
+                                && size(self.values) >= 1)
+                          maxItems: 10
+                          minItems: 1
+                          type: array
+                        dependsOn:
+                          description: DependsOn lists earlier stages that must complete
+                            first; empty means active on submission.
+                          items:
+                            maxLength: 63
+                            type: string
+                          maxItems: 10
+                          type: array
+                        name:
+                          maxLength: 63
+                          pattern: ^[a-z][a-z0-9-]*$
+                          type: string
+                        requiredApprovals:
+                          format: int32
+                          minimum: 1
+                          type: integer
+                      required:
+                      - approvers
+                      - name
+                      - requiredApprovals
+                      type: object
+                    maxItems: 10
+                    minItems: 1
+                    type: array
+                required:
+                - stages
+                type: object
+                x-kubernetes-validations:
+                - message: stage names must be unique
+                  rule: self.stages.all(s, self.stages.filter(t, t.name == s.name).size()
+                    == 1)
+                - message: groupsClaim is required when any stage uses a group-type
+                    approver
+                  rule: '!self.stages.exists(s, s.approvers.exists(a, a.type != ''explicitUsers''))
+                    || (has(self.groupsClaim) && size(self.groupsClaim) > 0)'
+              clusterSelector:
+                description: ClusterSelector selects eligible target clusters at submission
+                  time.
+                properties:
+                  matchExpressions:
+                    description: matchExpressions is a list of label selector requirements.
+                      The requirements are ANDed.
+                    items:
+                      description: |-
+                        A label selector requirement is a selector that contains values, a key, and an operator that
+                        relates the key and values.
+                      properties:
+                        key:
+                          description: key is the label key that the selector applies
+                            to.
+                          type: string
+                        operator:
+                          description: |-
+                            operator represents a key's relationship to a set of values.
+                            Valid operators are In, NotIn, Exists and DoesNotExist.
+                          type: string
+                        values:
+                          description: |-
+                            values is an array of string values. If the operator is In or NotIn,
+                            the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                            the values array must be empty. This array is replaced during a strategic
+                            merge patch.
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                      required:
+                      - key
+                      - operator
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  matchLabels:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                      map is equivalent to an element of matchExpressions, whose key field is "key", the
+                      operator is "In", and the values array contains only "value". The requirements are ANDed.
+                    type: object
+                type: object
+                x-kubernetes-map-type: atomic
+              description:
+                type: string
+              displayName:
+                minLength: 1
+                type: string
+              parameterSchema:
+                description: ParameterSchema is an OpenAPI v3 schema for user parameters
+                  (x-kubernetes-validations allowed).
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+              quota:
+                description: Quota is optional soft quota (stretch).
+                properties:
+                  perTeam:
+                    description: TeamQuota is a QuotaLimits scoped to a team claim.
+                    properties:
+                      maxActive:
+                        format: int32
+                        type: integer
+                      maxProvisioned:
+                        format: int32
+                        type: integer
+                      teamClaim:
+                        description: TeamClaim is the OIDC claim naming the user's
+                          team.
+                        minLength: 1
+                        type: string
+                    required:
+                    - teamClaim
+                    type: object
+                  perUser:
+                    description: QuotaLimits are per-scope limits.
+                    properties:
+                      maxActive:
+                        format: int32
+                        type: integer
+                      maxProvisioned:
+                        format: int32
+                        type: integer
+                    type: object
+                type: object
+              targetCRD:
+                description: TargetCRD identifies the CRD type provisioned on target
+                  clusters.
+                properties:
+                  group:
+                    type: string
+                  instanceNamePrefix:
+                    description: |-
+                      InstanceNamePrefix is prepended to the create request UID to name the target instance.
+                      Include the separator, e.g. "demo-".
+                    type: string
+                    x-kubernetes-validations:
+                    - message: instanceNamePrefix + UID (36) must fit a 63-char DNS
+                        label
+                      rule: size(self) + 36 <= 63
+                  kind:
+                    type: string
+                  version:
+                    type: string
+                required:
+                - group
+                - instanceNamePrefix
+                - kind
+                - version
+                type: object
+            required:
+            - approvalPolicy
+            - displayName
+            - parameterSchema
+            - targetCRD
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}
