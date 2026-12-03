@@ -11,8 +11,6 @@ spec:
     kind: ProvisionedResource
     listKind: ProvisionedResourceList
     plural: provisionedresources
-    shortNames:
-    - pr
     singular: provisionedresource
   scope: Namespaced
   versions:

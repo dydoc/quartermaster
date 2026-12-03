@@ -72,8 +72,11 @@ it shares CRD types.
 Enforced in the demo:
 - Writes to Kubernetes use the logged-in user's OIDC token only; the gateway
   never writes with its own service account.
-- CRD CEL: governance fields immutable (`approvalStages`, `action`), `phase`
-  enum validated.
+- CRD CEL: all `ResourceRequest.spec` governance fields immutable
+  (`action`, `targetRef`, `resourceType`, `targetCluster`, `targetCRD`,
+  `parameters`, `parameterSchema`, `approvalPolicy`, `approvalStages`,
+  `requester`), so approvers always see the final parameters; changing a
+  request means a new request. `phase` enum validated.
 - The controller derives `phase` itself, re-validates parameters against the
   current catalogue entry, and counts unique approver identities.
 - Phoenix filters reads per user (requester, or eligible approver); the
@@ -86,6 +89,10 @@ stretch Status Policy and Admission Webhook are built):
 - Approvers hold `patch` on `resourcerequests/status`, so they can write any
   status field directly via the API.
 - A user can create a `ResourceRequest` with a forged `spec.approvalStages`.
+
+- A bad catalogue entry is possible: stage `dependsOn` order and
+  `requiredApprovals` <= approver pool size are not checked (catalogue
+  webhook, stretch). The demo catalogue is one hand-written entry.
 
 Known gaps (out of scope for the demo): static shared token instead of mTLS
 between Phoenix and the gateway; no per-user read enforcement in the gateway;

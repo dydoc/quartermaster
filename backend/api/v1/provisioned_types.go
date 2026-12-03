@@ -10,7 +10,7 @@ import (
 type ProvisionedPhase string
 
 const (
-	ProvisionedProvisioned ProvisionedPhase = "provisioned"
+	ProvisionedReady ProvisionedPhase = "provisioned"
 	ProvisionedUpdating    ProvisionedPhase = "updating"
 	ProvisionedDegraded    ProvisionedPhase = "degraded"
 	ProvisionedUnknown     ProvisionedPhase = "unknown"
@@ -47,7 +47,6 @@ type ProvisionedResourceStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=pr
 // +kubebuilder:printcolumn:name="Type",type=string,JSONPath=`.spec.resourceType`
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
 
