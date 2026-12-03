@@ -1,0 +1,44 @@
+# Gateway SA: read-only on the portal CRDs (writes use the forwarded user token).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: portal-gateway}
+rules:
+  - apiGroups: [portal.example.com]
+    resources: [resourcerequests, provisionedresources, resourcecatalogues]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: portal-gateway}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: portal-gateway}
+subjects:
+  - {kind: ServiceAccount, name: gateway, namespace: portal-system}
+---
+# Controller SA: full on the portal CRDs, and only the target kind on the target cluster
+# (here the same cluster, kind DemoResource).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: portal-controller}
+rules:
+  - apiGroups: [portal.example.com]
+    resources: [resourcerequests, resourcerequests/status, provisionedresources, provisionedresources/status]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [portal.example.com]
+    resources: [resourcecatalogues]
+    verbs: [get, list, watch]
+  - apiGroups: [demo.portal.example.com]
+    resources: [demoresources, demoresources/status]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: portal-controller}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: portal-controller}
+subjects:
+  - {kind: ServiceAccount, name: controller, namespace: portal-system}

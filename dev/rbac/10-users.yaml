@@ -1,0 +1,55 @@
+# End users (OIDC identities; username = preferred_username, groups = groups claim, no prefix).
+# Requesters: the dev users may create requests in ns portal. Bound by user name, NOT
+# system:authenticated, because that group also contains every ServiceAccount and would
+# let the gateway SA write requests. Add a User subject per new realm user.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: portal-requester}
+rules:
+  - apiGroups: [portal.example.com]
+    resources: [resourcerequests]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: portal-catalogue-reader}
+rules:
+  - apiGroups: [portal.example.com]
+    resources: [resourcecatalogues]
+    verbs: [get, list, watch]
+---
+# Approvers patch status (decisions) and hold no read verbs (the gateway reads for them). Until the VAP exists they can write the whole status.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: portal-approver}
+rules:
+  - apiGroups: [portal.example.com]
+    resources: [resourcerequests/status]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: portal-requester, namespace: portal}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: portal-requester}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: alice}
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: bob}
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: carol}
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: dana}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: portal-catalogue-reader}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: portal-catalogue-reader}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: "system:authenticated"}
+---
+# Group names are plain (oidc-groups-prefix empty). An IdP group named system:masters
+# would grant admin: acceptable only because the dev realm is ours.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: portal-approver, namespace: portal}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: portal-approver}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: approvers-a}
+  - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: approvers-b}

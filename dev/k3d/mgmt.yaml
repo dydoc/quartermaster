@@ -18,3 +18,27 @@ options:
       - arg: --disable=traefik
         nodeFilters:
           - server:*
+      # OIDC: the apiserver validates Keycloak tokens. The dev CA is mounted at
+      # /etc/qm/keycloak-ca.crt by the Makefile (--volume). Empty groups prefix: RBAC group
+      # names are the plain IdP names; username prefix "-" = no prefix.
+      - arg: --kube-apiserver-arg=oidc-issuer-url=https://qm-keycloak:8443/realms/portal
+        nodeFilters:
+          - server:*
+      - arg: --kube-apiserver-arg=oidc-client-id=resource-portal
+        nodeFilters:
+          - server:*
+      - arg: --kube-apiserver-arg=oidc-username-claim=preferred_username
+        nodeFilters:
+          - server:*
+      - arg: --kube-apiserver-arg=oidc-username-prefix=-
+        nodeFilters:
+          - server:*
+      - arg: --kube-apiserver-arg=oidc-groups-claim=groups
+        nodeFilters:
+          - server:*
+      - arg: --kube-apiserver-arg=oidc-groups-prefix=
+        nodeFilters:
+          - server:*
+      - arg: --kube-apiserver-arg=oidc-ca-file=/etc/qm/keycloak-ca.crt
+        nodeFilters:
+          - server:*
