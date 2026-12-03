@@ -1,18 +1,72 @@
-# Portal
+# Claimant portal
 
-To start your Phoenix server:
+The Phoenix app (the "Portal UI" in `docs/adr/0001-*`). It handles OIDC login,
+the user session, and talks to the Go K8s gateway over HTTP/JSON plus SSE. It
+holds no Kubernetes client of its own.
 
-* Run `mix setup` to install and setup dependencies
-* Start Phoenix endpoint with `mix phx.server` or inside IEx with `iex -S mix phx.server`
+## Run it locally
 
-Now you can visit [`localhost:4000`](http://localhost:4000) from your browser.
+```sh
+# 1. Keycloak with the "portal" realm (from the repo's dev/ directory)
+cd dev && make oidc-up
 
-Ready to run in production? Please [check our deployment guides](https://phoenix.hexdocs.pm/deployment.html).
+# 2. The app
+cd app/claimant/portal
+mix setup
+mix phx.server          # http://localhost:8000
+```
 
-## Learn more
+Use port **8000**: it is the only redirect URI registered for the Keycloak
+client `claimant` (`dev/idp/realm.json`). Sign in as `alice`, `bob` or `carol`
+(passwords in `dev/README.md`).
 
-* Official website: https://www.phoenixframework.org/
-* Guides: https://phoenix.hexdocs.pm/overview.html
-* Docs: https://phoenix.hexdocs.pm
-* Forum: https://elixirforum.com/c/phoenix-forum
-* Source: https://github.com/phoenixframework/phoenix
+If you change `dev/idp/realm.json`, Keycloak does not re-import over an
+existing realm: run `make oidc-down oidc-up` in `dev/`.
+
+Without a gateway running you will see `gateway SSE ended` and
+`gateway poll failed` warnings every couple of seconds. That is expected: the
+SSE consumer falls back to polling, and keeps retrying.
+
+## Configuration
+
+Read in `config/runtime.exs`. Outside the dev and test environments (`prod`)
+every variable marked *required* must be set: the app refuses to boot rather
+than use a localhost default.
+
+| Variable | Dev default | Purpose |
+|---|---|---|
+| `PORT` | `8000` | HTTP port |
+| `OIDC_ISSUER` | `http://localhost:8180/realms/portal` | Keycloak realm URL (*required* in prod, must be https) |
+| `OIDC_CLIENT_ID` | `claimant` | Public client with PKCE (*required* in prod) |
+| `OIDC_REDIRECT_URI` | `http://localhost:8000/auth/callback` | Must be registered on the client (*required* in prod) |
+| `OIDC_POST_LOGOUT_REDIRECT_URI` | `http://localhost:8000/` (dev only) | Where Keycloak returns after logout; must be registered on the client |
+| `OIDC_GROUPS_CLAIM` | `groups` | Token claim holding the user's groups |
+| `GATEWAY_URL` | `http://localhost:8090` | K8s gateway base URL (*required* in prod) |
+| `GATEWAY_TOKEN` | `dev-gateway-token` | Shared bearer token for the gateway (*required* in prod, never log it) |
+| `GATEWAY_POLL_MS` | `2000` | Polling interval when SSE is unavailable |
+
+## How the pieces fit
+
+- **Login:** authorization-code flow with PKCE, `state` and `nonce` (`oidcc`).
+  `Portal.Auth` is the entry point; `PortalWeb.AuthController` the routes.
+- **Session:** the browser cookie holds only an opaque session id. The user's
+  OIDC token and claims live server-side in `Portal.SessionStore` (ETS), so a
+  restart means signing in again. Sessions last as long as the access token;
+  there is no refresh logic. When the gateway answers 401, call
+  `PortalWeb.Plugs.RequireUser.session_expired/1`.
+- **Logout:** ends the portal session and the Keycloak session
+  (RP-initiated logout), so the next sign-in asks for credentials.
+- **Gateway:** `Portal.Gateway` is the HTTP client. Reads use the shared bearer
+  token; writes also forward the user's token in `X-User-Token`.
+  `Portal.Gateway.EventStream` consumes `GET /events` and rebroadcasts on
+  `Portal.PubSub` (topic `gateway:events`). The gateway streams every object, so
+  subscribers **must** filter per user before showing anything.
+
+## Tests
+
+```sh
+mix test
+mix precommit    # compile with warnings as errors, format, test
+```
+
+The login callback's success path is only verified by hand against Keycloak.

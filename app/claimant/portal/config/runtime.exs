@@ -25,12 +25,21 @@ end
 config :portal, PortalWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "8000"))]
 
+# Local-dev defaults exist only outside prod. In prod every one of these must be
+# set explicitly, so a dev default (localhost URLs, the dev gateway token) can
+# never be used by accident.
+env_or_dev_default = fn name, dev_default ->
+  if config_env() == :prod,
+    do: System.fetch_env!(name),
+    else: System.get_env(name, dev_default)
+end
+
 # OIDC (Keycloak "portal" realm). Public client with PKCE, so no secret.
 # The issuer must be reachable by the browser and match the token `iss`.
 config :portal, Portal.Auth,
-  issuer: System.get_env("OIDC_ISSUER", "http://localhost:8180/realms/portal"),
-  client_id: System.get_env("OIDC_CLIENT_ID", "claimant"),
-  redirect_uri: System.get_env("OIDC_REDIRECT_URI", "http://localhost:8000/auth/callback"),
+  issuer: env_or_dev_default.("OIDC_ISSUER", "http://localhost:8180/realms/portal"),
+  client_id: env_or_dev_default.("OIDC_CLIENT_ID", "claimant"),
+  redirect_uri: env_or_dev_default.("OIDC_REDIRECT_URI", "http://localhost:8000/auth/callback"),
   groups_claim: System.get_env("OIDC_GROUPS_CLAIM", "groups"),
   # Where Keycloak sends the browser after logout. It must match, exactly, a URI
   # registered on the client (post.logout.redirect.uris in dev/idp/realm.json);
@@ -44,10 +53,10 @@ config :portal, Portal.Auth,
   # unless told otherwise. Never enabled outside the dev env.
   allow_insecure_http: config_env() == :dev
 
-# K8s gateway. The static token is dev-only; set GATEWAY_TOKEN outside dev.
+# K8s gateway. The dev token is a throwaway; prod requires GATEWAY_TOKEN.
 config :portal, Portal.Gateway,
-  base_url: System.get_env("GATEWAY_URL", "http://localhost:8090"),
-  token: System.get_env("GATEWAY_TOKEN", "dev-gateway-token"),
+  base_url: env_or_dev_default.("GATEWAY_URL", "http://localhost:8090"),
+  token: env_or_dev_default.("GATEWAY_TOKEN", "dev-gateway-token"),
   poll_interval_ms: String.to_integer(System.get_env("GATEWAY_POLL_MS", "2000"))
 
 if config_env() == :dev do
