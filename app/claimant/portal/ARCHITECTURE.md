@@ -7,7 +7,7 @@ talks to a separate Go gateway, see
 The Portal is the Claimant web UI. It signs users in through Keycloak and
 talks to Kubernetes only through the K8s Gateway, which passes raw Kubernetes
 object JSON through. It never talks to the Approval Controller; the two meet
-only in the CRDs.
+only in the CRDs. New to Elixir? See the [code walkthrough](WALKTHROUGH.md).
 
 ## Modules
 
@@ -108,6 +108,30 @@ these messages unfiltered.
 3. Fetch data with `Portal.Gateway`; on `{:error, :unauthorized}` call
    `RequireUser.session_expired/1`.
 4. Pass `current_user={@current_user}` to `<Layouts.app>`.
+
+## Good to know
+
+- **Nothing subscribes to `"gateway:events"` yet.** The only page is the home
+  page, so the stream is broadcast but not consumed.
+- **The gateway contract is only exercised by tests.** The endpoints and the
+  401 body (`{"error": "user_token"}`) are checked against stubs and a local
+  streaming server, not a running gateway.
+- **`Portal.Gateway` writes need a user token.** `create_request/2` and
+  `append_decision/3` only accept a binary token; passing `nil` raises a
+  `FunctionClauseError` instead of returning an error. Call them behind
+  `RequireUser`.
+- **The SSE reader and the poll are tasks linked to `EventStream`.** If one
+  crashes, `EventStream` crashes too and its supervisor restarts it. `poll/0`
+  rescues errors so a failed poll only logs a warning; the SSE reader returns
+  errors instead of raising.
+- **`config/2` is defined in both `Portal.Auth` and `Portal.Gateway`.** Move it
+  to a shared module if a third module needs it.
+- **Sessions are in memory.** A restart signs everyone out, and a session ends
+  with its access token.
+
+To try the pieces by hand, run `iex -S mix` in this directory, for example
+`Portal.SessionStore.put(%{username: "x"}, 60)` then `Portal.SessionStore.get(id)`,
+or `Portal.Gateway.SSE.parse("", "event: a\ndata: {}\n\n")`.
 
 ## Tests
 

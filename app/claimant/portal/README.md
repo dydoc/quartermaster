@@ -3,7 +3,8 @@
 The Claimant web UI. It handles OIDC login and the user session, and talks to
 the K8s gateway over HTTP/JSON plus SSE. It has no Kubernetes client of its own.
 
-For how it works, read [ARCHITECTURE.md](ARCHITECTURE.md).
+For how it works, read [ARCHITECTURE.md](ARCHITECTURE.md). For a guided tour of the
+code, aimed at readers new to Elixir, see [WALKTHROUGH.md](WALKTHROUGH.md).
 
 ## Run it locally
 
