@@ -1,6 +1,7 @@
 {
   "realm": "portal",
   "enabled": true,
+  "accessTokenLifespan": 1800,
   "displayName": "Claimant (local dev)",
   "registrationAllowed": false,
   "groups": [
