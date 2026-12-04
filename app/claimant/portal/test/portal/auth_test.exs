@@ -1,5 +1,5 @@
 defmodule Portal.AuthTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
 
   alias Portal.Auth
 
@@ -40,5 +40,40 @@ defmodule Portal.AuthTest do
   test "no logout URL without an ID token, so logout falls back to local only" do
     assert :error = Auth.logout_url(nil)
     assert :error = Auth.logout_url(%{username: "x"})
+  end
+
+  describe "request_opts/0" do
+    setup do
+      original = Application.get_env(:portal, Auth)
+      on_exit(fn -> Application.put_env(:portal, Auth, original) end)
+      {:ok, original: original}
+    end
+
+    defp put_ca_file(original, value),
+      do: Application.put_env(:portal, Auth, Keyword.put(original, :ca_file, value))
+
+    test "no CA file leaves oidcc's defaults alone", %{original: original} do
+      put_ca_file(original, nil)
+      assert Auth.request_opts() == %{}
+    end
+
+    test "a CA file pins trust to it and keeps certificate verification on", %{original: original} do
+      path = Path.join(System.tmp_dir!(), "portal-auth-test-ca.pem")
+      File.write!(path, "not a real pem, only existence is checked here")
+      on_exit(fn -> File.rm(path) end)
+
+      put_ca_file(original, path)
+
+      assert %{ssl: ssl} = Auth.request_opts()
+      assert ssl[:verify] == :verify_peer
+      assert ssl[:cacertfile] == String.to_charlist(path)
+    end
+
+    test "a configured but missing CA file fails loudly instead of trusting the system store", %{
+      original: original
+    } do
+      put_ca_file(original, "/nonexistent/ca.crt")
+      assert_raise RuntimeError, ~r/OIDC_CA_FILE .* does not exist/, fn -> Auth.request_opts() end
+    end
   end
 end

@@ -12,6 +12,8 @@ config :portal, Portal.Auth, start_provider: false
 
 config :portal, Portal.Gateway,
   start_event_stream: false,
+  # the badge's /healthz call would hit every LiveView test's stub
+  health_check: false,
   req_options: [plug: {Req.Test, Portal.Gateway}]
 
 # Print only warnings and errors during test
