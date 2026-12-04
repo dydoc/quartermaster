@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	portalv1 "github.com/dydoc/quartermaster/app/backend/api/v1"
 )
 
 const (
@@ -83,6 +85,9 @@ func TestLists(t *testing.T) {
 		items, _ := body["items"].([]any)
 		if resp.StatusCode != 200 || body["kind"] != kind || len(items) == 0 {
 			t.Errorf("%s: %d kind=%v items=%d", path, resp.StatusCode, body["kind"], len(items))
+		}
+		if body["apiVersion"] != portalv1.GroupVersion.String() {
+			t.Errorf("%s: apiVersion=%v, want %s", path, body["apiVersion"], portalv1.GroupVersion)
 		}
 	}
 }
