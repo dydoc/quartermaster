@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	portalv1 "github.com/dydoc/quartermaster/app/backend/api/v1"
 )
 
 const keepAliveEvery = 15 * time.Second
@@ -66,7 +68,7 @@ func (s *server) list(kind Kind) http.HandlerFunc {
 			items = []Object{}
 		}
 		writeJSON(w, http.StatusOK, Object{
-			"apiVersion": "portal.example.com/v1",
+			"apiVersion": portalv1.GroupVersion.String(),
 			"kind":       kind.ListKind(),
 			"metadata":   Object{},
 			"items":      items,
