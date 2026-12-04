@@ -15,7 +15,7 @@ const keepAliveEvery = 15 * time.Second
 // Wire contract with the portal client (app/claimant/portal/lib/portal/gateway.ex):
 //
 //	GET  /requests, /requests/{name}, /provisioned, /catalogue   raw k8s JSON ({items: [...]} for lists)
-//	GET  /events                                                 SSE: "event: <ADDED|MODIFIED|DELETED>", data {"kind","object"}
+//	GET  /events                                                 SSE: "event: <ADDED|MODIFIED|DELETED>", data: the raw k8s object (its own kind/metadata identify it)
 //	POST /requests, /requests/{name}/decisions                   user token in X-User-Token
 //
 // Every route except /healthz needs the shared bearer token in Authorization. A 401 with
@@ -121,11 +121,11 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 			if !open {
 				return
 			}
-			data, err := json.Marshal(Object{"kind": ev.Kind, "object": ev.Object})
+			data, err := json.Marshal(ev.Object)
 			if err != nil {
 				continue
 			}
-			_, _ = w.Write([]byte("event: " + ev.Type + "\ndata: "))
+			_, _ = w.Write([]byte("event: " + string(ev.Type) + "\ndata: "))
 			_, _ = w.Write(data)
 			_, _ = w.Write([]byte("\n\n"))
 		}

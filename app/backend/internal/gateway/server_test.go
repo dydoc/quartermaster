@@ -144,15 +144,12 @@ func TestEventsReplaysFixturesAsAdded(t *testing.T) {
 		case strings.HasPrefix(line, "event: "):
 			evType = strings.TrimPrefix(line, "event: ")
 		case strings.HasPrefix(line, "data: "):
-			var d struct {
-				Kind   string
-				Object Object
-			}
-			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &d); err != nil {
+			var obj Object
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &obj); err != nil {
 				t.Fatal(err)
 			}
-			if evType != "ADDED" || d.Kind == "" || Name(d.Object) == "" {
-				t.Fatalf("bad event %q %+v", evType, d)
+			if evType != "ADDED" || obj["kind"] == nil || Name(obj) == "" {
+				t.Fatalf("bad event %q %+v", evType, obj)
 			}
 			got++
 		}

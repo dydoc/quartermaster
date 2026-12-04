@@ -16,9 +16,18 @@ const (
 // Object is a raw Kubernetes object (decoded JSON), passed through unchanged.
 type Object = map[string]any
 
-// Event is one change on the /events stream. Type is ADDED, MODIFIED or DELETED.
+// EventType is the change type on the /events stream.
+type EventType string
+
+const (
+	EventAdded    EventType = "ADDED"
+	EventModified EventType = "MODIFIED"
+	EventDeleted  EventType = "DELETED"
+)
+
+// Event is one change on the /events stream.
 type Event struct {
-	Type   string
+	Type   EventType
 	Kind   Kind
 	Object Object
 }

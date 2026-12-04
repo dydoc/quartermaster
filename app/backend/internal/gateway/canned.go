@@ -82,7 +82,7 @@ func (c *Canned) Watch(ctx context.Context) <-chan Event {
 		for _, kind := range []Kind{KindCatalogue, KindRequest, KindProvisioned} {
 			for _, o := range c.objects[kind] {
 				select {
-				case ch <- Event{Type: "ADDED", Kind: kind, Object: o}:
+				case ch <- Event{Type: EventAdded, Kind: kind, Object: o}:
 				case <-ctx.Done():
 					return
 				}
