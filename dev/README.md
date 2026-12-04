@@ -192,10 +192,10 @@ The k3s API server validates Keycloak access tokens: issuer `https://qm-keycloak
 
 Requester create is bound by user name, not `system:authenticated`, because that group includes every ServiceAccount (the gateway could then write requests).
 
-Check as a user (the realm client has no password grant; for a quick test enable *Direct access grants* on client `resource-portal` in the admin console, which `make oidc-down oidc-up` resets):
+Check as a user (the realm client has no password grant; for a quick test enable *Direct access grants* on client `claimant` in the admin console, which `make oidc-down oidc-up` resets):
 
 ```sh
-TOKEN=$(curl -s --cacert .pki/ca.crt -d grant_type=password -d client_id=resource-portal -d username=bob -d password=dev-password \
+TOKEN=$(curl -s --cacert .pki/ca.crt -d grant_type=password -d client_id=claimant -d username=bob -d password=dev-password \
   https://qm-keycloak:8443/realms/portal/protocol/openid-connect/token | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
 kubectl config view --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > .pki/k8s-ca.crt
 kubectl --kubeconfig=/dev/null --server=$(kubectl config view -o jsonpath='{.clusters[0].cluster.server}') \

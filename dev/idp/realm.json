@@ -262,7 +262,7 @@
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
           "config": {
-            "included.client.audience": "resource-portal",
+            "included.custom.audience": "resource-portal",
             "id.token.claim": "false",
             "access.token.claim": "true"
           }
