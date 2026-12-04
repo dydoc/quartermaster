@@ -53,8 +53,10 @@ func LoadCanned(dir string) (*Canned, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(c.objects) == 0 {
-		return nil, fmt.Errorf("no portal objects found under %s", dir)
+	for _, k := range Kinds {
+		if len(c.objects[k]) == 0 {
+			return nil, fmt.Errorf("no %s objects found under %s", k, dir)
+		}
 	}
 	for _, list := range c.objects {
 		sort.Slice(list, func(i, j int) bool { return Name(list[i]) < Name(list[j]) })
