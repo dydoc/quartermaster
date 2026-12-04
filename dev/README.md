@@ -37,7 +37,7 @@ echo '127.0.0.1 qm-keycloak' | sudo tee -a /etc/hosts
 make dev-up        # management cluster (k3d-mgmt); an existing cluster keeps its old flags: `make dev-down dev-up` to pick up OIDC
 make oidc-up       # Keycloak
 make mailpit-up    # Mailpit
-make install       # portal CRDs + RBAC (needs KUBECONFIG, see step 4)
+make install       # portal CRDs + RBAC, always on k3d-mgmt (uses dev/.kube/mgmt.yaml, not your current context)
 ```
 
 Each target runs a preflight check first. If something is wrong (missing tool, machine stopped or too small, rootless Podman), it says what and prints the exact commands to fix it. It never changes your machine by itself.
@@ -180,7 +180,7 @@ Keycloak admin console: `admin` / `admin`.
 
 The k3s API server validates Keycloak access tokens: issuer `https://qm-keycloak:8443/realms/portal`, client id (audience) `resource-portal`, username from `preferred_username` (no prefix), groups from `groups` (**empty prefix**, so RBAC group names are the plain IdP names; an IdP group named `system:masters` would grant admin: acceptable only because the dev realm is ours). The dev CA is mounted into the k3s container by `make dev-up`. Access tokens live 1h; there is no refresh logic. The realm adds `sub`, `preferred_username`, `email` and the audience as client mappers (the import replaces Keycloak's built-in scopes).
 
-`make install` applies `crds/` and `rbac/`:
+`make install` applies `crds/` and `rbac/` to the dev cluster only: it uses `dev/.kube/mgmt.yaml` with context `k3d-mgmt`, ignores `$KUBECONFIG` and `~/.kube/config`, and refuses if that cluster is missing or unreachable:
 
 | Subject | Can |
 |---|---|

@@ -13,6 +13,9 @@ K3S_IMAGE   ?= rancher/k3s:v1.35.10-k3s1
 NETWORK     ?= qm-dev
 CLUSTER     := mgmt
 KUBE_DIR    := .kube
+# Every kubectl call of this Makefile is pinned to the dev cluster's own kubeconfig and
+# context: $KUBECONFIG and ~/.kube/config are never consulted.
+KUBECTL     := kubectl --kubeconfig $(KUBE_DIR)/$(CLUSTER).yaml --context k3d-$(CLUSTER)
 PKI_DIR     := .pki
 
 # Supporting services: plain Podman containers on the same network as the cluster.
@@ -43,7 +46,7 @@ endif
 
 .PHONY: help preflight preflight-podman machine-status podman-machine network \
         dev-up dev-down dev-status dev-env \
-        oidc-up oidc-down mailpit-up mailpit-down pki hosts-check install
+        oidc-up oidc-down mailpit-up mailpit-down pki hosts-check check-cluster install
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -94,11 +97,15 @@ dev-env: ## Print shell exports for the dev kubeconfig and Podman socket
 pki: ## Generate the dev CA and Keycloak certificate (.pki/, git-ignored, idempotent)
 	@./scripts/pki.sh $(KEYCLOAK_HOST)
 
-install: ## Apply CRDs and RBAC to the cluster in $$KUBECONFIG
-	kubectl apply -f crds/
-	kubectl wait --for=condition=Established crd --all --timeout=30s
-	kubectl apply -f fixtures/00-namespace.yaml
-	kubectl apply -f rbac/
+check-cluster: # refuse unless the dev cluster (k3d-mgmt, via dev/.kube/mgmt.yaml) exists and answers
+	@test -f $(KUBE_DIR)/$(CLUSTER).yaml || { echo "ERROR: $(KUBE_DIR)/$(CLUSTER).yaml not found: run 'make dev-up' first"; exit 1; }
+	@$(KUBECTL) cluster-info >/dev/null 2>&1 || { echo "ERROR: context k3d-$(CLUSTER) in $(KUBE_DIR)/$(CLUSTER).yaml is unreachable: 'make dev-status', or 'make dev-down dev-up'"; exit 1; }
+
+install: check-cluster ## Apply CRDs and RBAC to the dev cluster (k3d-mgmt, never your current kube context)
+	$(KUBECTL) apply -f crds/
+	$(KUBECTL) wait --for=condition=Established -f crds/ --timeout=30s
+	$(KUBECTL) apply -f fixtures/00-namespace.yaml
+	$(KUBECTL) apply -f rbac/
 
 # ─── Keycloak (OIDC Identity Provider) ───────────────────────────────────────
 # Realm: idp/realm.json, imported on first start. `oidc-down` removes the
