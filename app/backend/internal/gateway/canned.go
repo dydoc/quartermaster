@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -44,9 +45,7 @@ func LoadCanned(dir string) (*Canned, error) {
 			} else if err != nil {
 				return fmt.Errorf("%s: %w", path, err)
 			}
-			kind, _ := obj["kind"].(string)
-			switch k := Kind(kind); k {
-			case KindRequest, KindProvisioned, KindCatalogue:
+			if k := KindOf(obj); slices.Contains(Kinds, k) {
 				c.objects[k] = append(c.objects[k], obj)
 			}
 		}
@@ -79,7 +78,7 @@ func (c *Canned) Watch(ctx context.Context) <-chan Event {
 	ch := make(chan Event)
 	go func() {
 		defer close(ch)
-		for _, kind := range []Kind{KindCatalogue, KindRequest, KindProvisioned} {
+		for _, kind := range Kinds {
 			for _, o := range c.objects[kind] {
 				select {
 				case ch <- Event{Type: EventAdded, Kind: kind, Object: o}:
@@ -91,11 +90,4 @@ func (c *Canned) Watch(ctx context.Context) <-chan Event {
 		<-ctx.Done()
 	}()
 	return ch
-}
-
-// Name returns metadata.name of a raw object ("" if absent).
-func Name(o Object) string {
-	md, _ := o["metadata"].(map[string]any)
-	n, _ := md["name"].(string)
-	return n
 }

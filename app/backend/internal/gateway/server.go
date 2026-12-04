@@ -35,10 +35,10 @@ func New(store Store, token string) (http.Handler, error) {
 	s := &server{store: store, token: sha256.Sum256([]byte(token))}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
-	mux.HandleFunc("GET /requests", s.list(KindRequest, "ResourceRequestList"))
+	mux.HandleFunc("GET /requests", s.list(KindRequest))
 	mux.HandleFunc("GET /requests/{name}", s.get(KindRequest))
-	mux.HandleFunc("GET /provisioned", s.list(KindProvisioned, "ProvisionedResourceList"))
-	mux.HandleFunc("GET /catalogue", s.list(KindCatalogue, "ResourceCatalogueList"))
+	mux.HandleFunc("GET /provisioned", s.list(KindProvisioned))
+	mux.HandleFunc("GET /catalogue", s.list(KindCatalogue))
 	mux.HandleFunc("GET /events", s.events)
 	mux.HandleFunc("POST /requests", s.write)
 	mux.HandleFunc("POST /requests/{name}/decisions", s.write)
@@ -59,7 +59,7 @@ func (s *server) auth(next http.Handler) http.Handler {
 	})
 }
 
-func (s *server) list(kind Kind, listKind string) http.HandlerFunc {
+func (s *server) list(kind Kind) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		items := s.store.List(kind)
 		if items == nil {
@@ -67,7 +67,7 @@ func (s *server) list(kind Kind, listKind string) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, Object{
 			"apiVersion": "portal.example.com/v1",
-			"kind":       listKind,
+			"kind":       kind.ListKind(),
 			"metadata":   Object{},
 			"items":      items,
 		})

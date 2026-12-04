@@ -148,7 +148,7 @@ func TestEventsReplaysFixturesAsAdded(t *testing.T) {
 			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &obj); err != nil {
 				t.Fatal(err)
 			}
-			if evType != "ADDED" || obj["kind"] == nil || Name(obj) == "" {
+			if evType != "ADDED" || KindOf(obj) == "" || Name(obj) == "" {
 				t.Fatalf("bad event %q %+v", evType, obj)
 			}
 			got++

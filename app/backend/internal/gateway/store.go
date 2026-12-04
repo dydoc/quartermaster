@@ -2,7 +2,11 @@
 // It returns raw Kubernetes object JSON; shapes are the CRD shapes, not a second schema.
 package gateway
 
-import "context"
+import (
+	"context"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+)
 
 // Kind is the Kubernetes kind of an object the gateway serves.
 type Kind string
@@ -12,6 +16,12 @@ const (
 	KindProvisioned Kind = "ProvisionedResource"
 	KindCatalogue   Kind = "ResourceCatalogue"
 )
+
+// Kinds lists every kind the gateway serves, in replay order.
+var Kinds = []Kind{KindCatalogue, KindRequest, KindProvisioned}
+
+// ListKind is the Kubernetes kind of the list wrapper for k, e.g. ResourceRequestList.
+func (k Kind) ListKind() string { return string(k) + "List" }
 
 // Object is a raw Kubernetes object (decoded JSON), passed through unchanged.
 type Object = map[string]any
@@ -40,4 +50,16 @@ type Store interface {
 	Get(kind Kind, name string) (Object, bool)
 	// Watch sends the current objects as ADDED, then live changes, until ctx is done.
 	Watch(ctx context.Context) <-chan Event
+}
+
+// Name returns metadata.name of a raw object ("" if absent).
+func Name(o Object) string {
+	n, _, _ := unstructured.NestedString(o, "metadata", "name")
+	return n
+}
+
+// KindOf returns the object's kind ("" if absent).
+func KindOf(o Object) Kind {
+	k, _, _ := unstructured.NestedString(o, "kind")
+	return Kind(k)
 }
