@@ -43,7 +43,29 @@ defmodule Portal.Auth do
         do: Map.put(quirks, :allow_unsafe_http, true),
         else: quirks
 
-    %{issuer: config(:issuer), name: @provider, provider_configuration_opts: %{quirks: quirks}}
+    %{
+      issuer: config(:issuer),
+      name: @provider,
+      provider_configuration_opts: %{quirks: quirks, request_opts: request_opts()}
+    }
+  end
+
+  @doc false
+  # HTTP options for every request oidcc makes to Keycloak (discovery, JWKS, token).
+  # With `ca_file` set, only that CA is trusted for Keycloak, and the certificate must
+  # still match the host name. Unset leaves oidcc's default (system trust store).
+  # A configured file that does not exist is a startup error, not a silent fallback.
+  def request_opts do
+    case config(:ca_file) do
+      nil ->
+        %{}
+
+      path ->
+        File.exists?(path) ||
+          raise "OIDC_CA_FILE #{inspect(path)} does not exist (dev: run `make pki` in dev/)"
+
+        %{ssl: [verify: :verify_peer, cacertfile: String.to_charlist(path)]}
+    end
   end
 
   @doc """
@@ -87,7 +109,8 @@ defmodule Portal.Auth do
         redirect_uri: config(:redirect_uri),
         nonce: nonce,
         pkce_verifier: verifier,
-        require_pkce: true
+        require_pkce: true,
+        request_opts: request_opts()
       }
 
       with {:ok, token} <-

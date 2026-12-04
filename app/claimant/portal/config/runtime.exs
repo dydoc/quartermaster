@@ -37,7 +37,7 @@ end
 # OIDC (Keycloak "portal" realm). Public client with PKCE, so no secret.
 # The issuer must be reachable by the browser and match the token `iss`.
 config :portal, Portal.Auth,
-  issuer: env_or_dev_default.("OIDC_ISSUER", "http://localhost:8180/realms/portal"),
+  issuer: env_or_dev_default.("OIDC_ISSUER", "https://qm-keycloak:8443/realms/portal"),
   client_id: env_or_dev_default.("OIDC_CLIENT_ID", "claimant"),
   redirect_uri: env_or_dev_default.("OIDC_REDIRECT_URI", "http://localhost:8000/auth/callback"),
   groups_claim: System.get_env("OIDC_GROUPS_CLAIM", "groups"),
@@ -49,8 +49,18 @@ config :portal, Portal.Auth,
       "OIDC_POST_LOGOUT_REDIRECT_URI",
       if(config_env() == :dev, do: "http://localhost:8000/")
     ),
-  # Dev Keycloak is plain http on localhost and oidcc refuses http endpoints
-  # unless told otherwise. Never enabled outside the dev env.
+  # PEM file with the CA that signed Keycloak's certificate, for a private CA (dev:
+  # `make pki` in dev/). Unset = the system trust store. Dev falls back to the repo's
+  # dev CA when `make pki` has created it.
+  ca_file:
+    System.get_env("OIDC_CA_FILE") ||
+      if(config_env() == :dev,
+        do:
+          Path.expand("../../../../dev/.pki/ca.crt", __DIR__)
+          |> then(&if(File.exists?(&1), do: &1))
+      ),
+  # oidcc refuses http endpoints unless told otherwise. The dev Keycloak is https now,
+  # but an old http one (or a local stub) may still be used. Never enabled outside dev.
   allow_insecure_http: config_env() == :dev
 
 # K8s gateway. The dev token is a throwaway; prod requires GATEWAY_TOKEN.
