@@ -1,7 +1,7 @@
 // Command gateway is the HTTP/JSON + SSE front for the Phoenix portal (ADR 0001).
 //
-// Step 1 (this file): canned responses from the fixtures directory, so the portal can
-// integrate before the informer exists.
+// Serves canned responses from the fixtures directory until the informer store exists, so the portal can
+// integrate early.
 //
 //	GATEWAY_TOKEN   shared bearer token the portal sends (required, never logged)
 //	GATEWAY_ADDR    listen address (default 127.0.0.1:8090: loopback only)

@@ -42,7 +42,7 @@ type Event struct {
 	Object Object
 }
 
-// Store is where the gateway reads from. Step 1 is Canned (fixtures); step 2 is the informer cache.
+// Store is where the gateway reads from: Canned (fixtures) today, the informer cache later.
 type Store interface {
 	// List returns every object of the kind, sorted by name.
 	List(kind Kind) []Object
