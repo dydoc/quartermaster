@@ -443,7 +443,7 @@ Keycloak and Mailpit are deliberately plain containers, not workloads inside the
 | `dev-up`, `dev-down`, `dev-status`
 
 | Keycloak
-| `8180` (the default `8080` is taken by the Structurizr documentation server)
+| `8443` (https; host name `qm-keycloak`, which must resolve to `127.0.0.1` on the host: the same URL is used by the browser, the Web App and the Kubernetes API server)
 | `oidc-up`, `oidc-down`
 
 | Mailpit

@@ -13,11 +13,17 @@ K3S_IMAGE   ?= rancher/k3s:v1.35.10-k3s1
 NETWORK     ?= qm-dev
 CLUSTER     := mgmt
 KUBE_DIR    := .kube
+# Every kubectl call of this Makefile is pinned to the dev cluster's own kubeconfig and
+# context: $KUBECONFIG and ~/.kube/config are never consulted.
+KUBECTL     := kubectl --kubeconfig $(KUBE_DIR)/$(CLUSTER).yaml --context k3d-$(CLUSTER)
+PKI_DIR     := .pki
 
 # Supporting services: plain Podman containers on the same network as the cluster.
 KEYCLOAK_IMAGE ?= quay.io/keycloak/keycloak:26.8.2
-# 8180, because 8080 is used by the Structurizr docs server (design/)
-KEYCLOAK_PORT  ?= 8180
+# One https URL for browser, Phoenix and the apiserver: https://$(KEYCLOAK_HOST):$(KEYCLOAK_PORT)
+# (port published 1:1; $(KEYCLOAK_HOST) must resolve to 127.0.0.1 on the host: see hosts-check).
+KEYCLOAK_PORT  ?= 8443
+KEYCLOAK_HOST  ?= qm-keycloak
 KEYCLOAK_NAME  ?= qm-keycloak
 MAILPIT_IMAGE  ?= docker.io/axllent/mailpit:v1.34.1
 MAILPIT_UI_PORT   ?= 8025
@@ -40,7 +46,7 @@ endif
 
 .PHONY: help preflight preflight-podman machine-status podman-machine network \
         dev-up dev-down dev-status dev-env \
-        oidc-up oidc-down mailpit-up mailpit-down
+        oidc-up oidc-down mailpit-up mailpit-down pki hosts-check check-cluster install
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -64,10 +70,11 @@ network:
 
 # ─── Management cluster ──────────────────────────────────────────────────────
 
-dev-up: preflight network ## Create the k3d management cluster
+dev-up: preflight network pki ## Create the k3d management cluster
 	@mkdir -p $(KUBE_DIR)
 	@if k3d cluster list $(CLUSTER) >/dev/null 2>&1; then echo "cluster $(CLUSTER) already exists"; else \
 	  k3d cluster create --config k3d/$(CLUSTER).yaml --image $(K3S_IMAGE) \
+	    --volume "$$(pwd)/$(PKI_DIR)/ca.crt:/etc/qm/keycloak-ca.crt@server:0" \
 	    --kubeconfig-update-default=false --kubeconfig-switch-context=false || exit 1; fi
 	@k3d kubeconfig get $(CLUSTER) > $(KUBE_DIR)/$(CLUSTER).yaml
 	@echo; echo "Cluster ready. Use:  export KUBECONFIG=$$(pwd)/$(KUBE_DIR)/$(CLUSTER).yaml"
@@ -87,34 +94,55 @@ dev-env: ## Print shell exports for the dev kubeconfig and Podman socket
 	@echo "export DOCKER_HOST=$(DOCKER_HOST)"
 	@echo "export KUBECONFIG=$$(pwd)/$(KUBE_DIR)/$(CLUSTER).yaml"
 
+pki: ## Generate the dev CA and Keycloak certificate (.pki/, git-ignored, idempotent)
+	@./scripts/pki.sh $(KEYCLOAK_HOST)
+
+check-cluster: # refuse unless the dev cluster (k3d-mgmt, via dev/.kube/mgmt.yaml) exists and answers
+	@test -f $(KUBE_DIR)/$(CLUSTER).yaml || { echo "ERROR: $(KUBE_DIR)/$(CLUSTER).yaml not found: run 'make dev-up' first"; exit 1; }
+	@$(KUBECTL) cluster-info >/dev/null 2>&1 || { echo "ERROR: context k3d-$(CLUSTER) in $(KUBE_DIR)/$(CLUSTER).yaml is unreachable: 'make dev-status', or 'make dev-down dev-up'"; exit 1; }
+
+install: check-cluster ## Apply CRDs and RBAC to the dev cluster (k3d-mgmt, never your current kube context)
+	$(KUBECTL) apply -f crds/
+	$(KUBECTL) wait --for=condition=Established -f crds/ --timeout=30s
+	$(KUBECTL) apply -f fixtures/00-namespace.yaml
+	$(KUBECTL) apply -f rbac/
+
 # ─── Keycloak (OIDC Identity Provider) ───────────────────────────────────────
 # Realm: idp/realm.json, imported on first start. `oidc-down` removes the
 # container, so every `oidc-up` starts from the committed realm (a clean reset).
-# KC_HOSTNAME pins the issuer to the host URL browsers use; backchannel URLs stay
-# dynamic so workloads in the cluster can reach Keycloak by container name.
+# KC_HOSTNAME pins every URL (issuer, token, jwks) to one https name that browser,
+# Phoenix and the apiserver all resolve (container name on the qm-dev network,
+# /etc/hosts entry on the host). TLS uses the dev CA from `make pki`.
 
-oidc-up: preflight-podman network ## Start Keycloak with the "portal" realm (UI/issuer on localhost:8180)
+oidc-up: preflight-podman network pki hosts-check ## Start Keycloak with the "portal" realm (https://$(KEYCLOAK_HOST):$(KEYCLOAK_PORT))
 	@if podman container exists $(KEYCLOAK_NAME); then \
 	  podman start $(KEYCLOAK_NAME) >/dev/null; echo "$(KEYCLOAK_NAME) already exists; started"; else \
 	  podman run -d --name $(KEYCLOAK_NAME) --network $(NETWORK) \
-	    -p $(KEYCLOAK_PORT):8080 \
+	    -p $(KEYCLOAK_PORT):8443 \
+	    -e KC_HTTPS_CERTIFICATE_FILE=/opt/keycloak/certs/keycloak.crt \
+	    -e KC_HTTPS_CERTIFICATE_KEY_FILE=/opt/keycloak/certs/keycloak.key \
+	    -v "$$(pwd)/$(PKI_DIR):/opt/keycloak/certs:ro" \
 	    -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
-	    -e KC_HOSTNAME=http://localhost:$(KEYCLOAK_PORT) \
-	    -e KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true \
+	    -e KC_HOSTNAME=https://$(KEYCLOAK_HOST):$(KEYCLOAK_PORT) \
 	    -v "$$(pwd)/idp:/opt/keycloak/data/import:ro" \
 	    $(KEYCLOAK_IMAGE) start-dev --import-realm >/dev/null; fi
 	@printf 'Waiting for Keycloak'; \
 	for i in $$(seq 1 60); do \
-	  curl -fs http://localhost:$(KEYCLOAK_PORT)/realms/portal/.well-known/openid-configuration >/dev/null 2>&1 && { echo " ready"; break; }; \
+	  curl -fsk https://$(KEYCLOAK_HOST):$(KEYCLOAK_PORT)/realms/portal/.well-known/openid-configuration >/dev/null 2>&1 && { echo " ready"; break; }; \
 	  printf '.'; sleep 2; \
 	  [ $$i -eq 60 ] && echo " not ready yet; check: podman logs $(KEYCLOAK_NAME)"; \
 	done
-	@echo "  Issuer : http://localhost:$(KEYCLOAK_PORT)/realms/portal"
-	@echo "  Admin  : http://localhost:$(KEYCLOAK_PORT)  (admin / admin)"
+	@echo "  Issuer : https://$(KEYCLOAK_HOST):$(KEYCLOAK_PORT)/realms/portal  (CA: dev/$(PKI_DIR)/ca.crt)"
+	@echo "  Admin  : https://$(KEYCLOAK_HOST):$(KEYCLOAK_PORT)  (admin / admin)"
 	@echo "  Users  : see dev/README.md (throwaway dev credentials)"
 
 oidc-down: preflight-podman ## Remove the Keycloak container (state is reset on the next oidc-up)
 	@podman rm -f $(KEYCLOAK_NAME) >/dev/null 2>&1 && echo "removed $(KEYCLOAK_NAME)" || echo "$(KEYCLOAK_NAME) not present"
+
+hosts-check:
+	@{ getent hosts $(KEYCLOAK_HOST) || dscacheutil -q host -a name $(KEYCLOAK_HOST) | grep -q ip_address; } >/dev/null 2>&1 || \
+	  { echo "ERROR: $(KEYCLOAK_HOST) does not resolve on this host. Run once:"; \
+	    echo "  echo '127.0.0.1 $(KEYCLOAK_HOST)' | sudo tee -a /etc/hosts"; exit 1; }
 
 # ─── Mailpit (SMTP sink) ─────────────────────────────────────────────────────
 

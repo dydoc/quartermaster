@@ -23,3 +23,6 @@ design/exported/
 .beads-credential-key
 .beads/proxieddb/
 *.DS_Store
+
+# Dev CA and Keycloak cert (make pki)
+.pki/
