@@ -41,6 +41,15 @@ defmodule PortalWeb.Router do
   end
 
   scope "/", PortalWeb do
+    pipe_through :browser
+
+    live_session :authenticated, on_mount: {PortalWeb.LiveUserAuth, :require_user} do
+      live "/catalogue", CatalogueLive.Index
+      live "/catalogue/:name", CatalogueLive.Show
+    end
+  end
+
+  scope "/", PortalWeb do
     pipe_through :browser_logout
 
     delete "/auth/logout", AuthController, :logout

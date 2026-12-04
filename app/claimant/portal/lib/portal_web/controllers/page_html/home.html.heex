@@ -12,9 +12,12 @@
         </p>
       </div>
 
-      <.link href={~p"/auth/logout"} method="delete" class="btn btn-outline">
-        Sign out
-      </.link>
+      <div class="flex gap-3">
+        <.link navigate={~p"/catalogue"} class="btn btn-primary">Browse the catalogue</.link>
+        <.link href={~p"/auth/logout"} method="delete" class="btn btn-outline">
+          Sign out
+        </.link>
+      </div>
     <% else %>
       <p>Request and approve infrastructure resources.</p>
       <.link href={~p"/auth/login"} class="btn btn-primary">Sign in</.link>
