@@ -32,6 +32,16 @@ defmodule Portal.Gateway do
   def list_provisioned, do: get("/provisioned")
   def list_catalogue, do: get("/catalogue")
 
+  @doc "Is the gateway reachable? `/healthz` needs no token, so this says nothing about `GATEWAY_TOKEN`."
+  @spec health() :: :ok | {:error, term()}
+  def health do
+    case new_request() |> Req.get(url: "/healthz") do
+      {:ok, %Req.Response{status: 200}} -> :ok
+      {:ok, %Req.Response{status: status}} -> {:error, {:http, status}}
+      {:error, reason} -> {:error, {:transport, reason}}
+    end
+  end
+
   @doc "Creates a ResourceRequest as the user. `body` is the full object."
   def create_request(body, user_token), do: post("/requests", body, user_token)
 

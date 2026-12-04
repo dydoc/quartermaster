@@ -22,7 +22,7 @@ defmodule PortalWeb.CatalogueLive.Index do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_user={@current_user}>
+    <Layouts.app flash={@flash} current_user={@current_user} gateway_status={@gateway_status}>
       <h1 class="text-2xl font-semibold">Catalogue</h1>
       <p class="opacity-70">Pick a resource type to request.</p>
 

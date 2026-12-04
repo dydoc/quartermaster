@@ -107,7 +107,7 @@ defmodule PortalWeb.CatalogueLive.Show do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_user={@current_user}>
+    <Layouts.app flash={@flash} current_user={@current_user} gateway_status={@gateway_status}>
       <.link navigate={~p"/catalogue"} class="text-sm opacity-70 hover:opacity-100">
         &larr; Catalogue
       </.link>

@@ -43,9 +43,11 @@ defmodule PortalWeb.Router do
   scope "/", PortalWeb do
     pipe_through :browser
 
-    live_session :authenticated, on_mount: {PortalWeb.LiveUserAuth, :require_user} do
+    live_session :authenticated,
+      on_mount: [{PortalWeb.LiveUserAuth, :require_user}, PortalWeb.GatewayStatus] do
       live "/catalogue", CatalogueLive.Index
       live "/catalogue/:name", CatalogueLive.Show
+      live "/requests", RequestLive.Index
     end
   end
 
