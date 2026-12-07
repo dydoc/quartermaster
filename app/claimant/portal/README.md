@@ -39,7 +39,8 @@ than use a localhost default.
 |---|---|---|
 | `PORT` | `8000` | HTTP port |
 | `PHX_HOST` | – | Public hostname (*required* in prod; used for URLs and the WebSocket origin check) |
-| `OIDC_ISSUER` | `http://localhost:8180/realms/portal` | Keycloak realm URL (*required* in prod, must be https) |
+| `OIDC_ISSUER` | `https://qm-keycloak:8443/realms/portal` | Keycloak realm URL (*required* in prod, must be https). `qm-keycloak` must resolve to 127.0.0.1 (`dev/README.md`) |
+| `OIDC_CA_FILE` | `../../dev/.pki/ca.crt` if it exists (dev only) | PEM of the CA that signed Keycloak's certificate; unset uses the system trust store. A set but missing file stops the app at boot |
 | `OIDC_CLIENT_ID` | `claimant` | Public client with PKCE (*required* in prod) |
 | `OIDC_REDIRECT_URI` | `http://localhost:8000/auth/callback` | Must be registered on the client (*required* in prod) |
 | `OIDC_POST_LOGOUT_REDIRECT_URI` | `http://localhost:8000/` (dev only) | Where Keycloak returns after logout; must be registered on the client |

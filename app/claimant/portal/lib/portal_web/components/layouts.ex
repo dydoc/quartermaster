@@ -33,6 +33,10 @@ defmodule PortalWeb.Layouts do
 
   attr :current_user, :map, default: nil, doc: "the signed-in user (from the session store)"
 
+  attr :gateway_status, :any,
+    default: nil,
+    doc: "`:up | :down | :unchecked` plus the event stream mode, from PortalWeb.GatewayStatus"
+
   slot :inner_block, required: true
 
   def app(assigns) do
@@ -45,6 +49,9 @@ defmodule PortalWeb.Layouts do
       </div>
       <div class="flex-none">
         <ul class="flex px-1 space-x-4 items-center">
+          <li :if={@gateway_status} id="gateway-status" class="text-sm">
+            <.gateway_badge status={@gateway_status} />
+          </li>
           <li :if={@current_user} id="header-user" class="text-sm">
             {@current_user.username}
           </li>
@@ -64,6 +71,31 @@ defmodule PortalWeb.Layouts do
     <.flash_group flash={@flash} />
     """
   end
+
+  attr :status, :map, required: true
+
+  @doc "Header pill: is the gateway reachable, and is the event stream live or polling."
+  def gateway_badge(assigns) do
+    ~H"""
+    <span
+      class={[
+        "badge badge-sm gap-1",
+        @status.health == :up && "badge-success",
+        @status.health == :down && "badge-error",
+        @status.health == :unchecked && "badge-ghost"
+      ]}
+      title="Gateway health and event stream mode"
+    >
+      Gateway: {gateway_label(@status)}
+    </span>
+    """
+  end
+
+  defp gateway_label(%{health: :down}), do: "down"
+  defp gateway_label(%{health: :unchecked}), do: "unchecked"
+  defp gateway_label(%{mode: :sse}), do: "live (SSE)"
+  defp gateway_label(%{mode: :polling}), do: "polling"
+  defp gateway_label(_), do: "connecting"
 
   @doc """
   Shows the flash group with standard titles and content.
