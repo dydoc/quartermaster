@@ -101,7 +101,7 @@ check-cluster: # refuse unless the dev cluster (k3d-mgmt, via dev/.kube/mgmt.yam
 	@test -f $(KUBE_DIR)/$(CLUSTER).yaml || { echo "ERROR: $(KUBE_DIR)/$(CLUSTER).yaml not found: run 'make dev-up' first"; exit 1; }
 	@$(KUBECTL) cluster-info >/dev/null 2>&1 || { echo "ERROR: context k3d-$(CLUSTER) in $(KUBE_DIR)/$(CLUSTER).yaml is unreachable: 'make dev-status', or 'make dev-down dev-up'"; exit 1; }
 
-install: check-cluster ## Apply CRDs and RBAC to the dev cluster (k3d-mgmt, never your current kube context)
+install: check-cluster ## Apply CRDs, RBAC and the status policy to the dev cluster (k3d-mgmt, never your current kube context)
 	$(KUBECTL) apply -f crds/
 	$(KUBECTL) wait --for=condition=Established -f crds/ --timeout=30s
 	$(KUBECTL) apply -f fixtures/00-namespace.yaml

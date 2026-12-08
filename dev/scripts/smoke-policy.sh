@@ -10,7 +10,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 FIX=$HERE/../fixtures/requests/rr-pending.yaml
 admin() { kubectl --kubeconfig "$KCFG" --context "$CTX" "$@"; }
 TMP=$(mktemp -d)
-SMOKE_ID=""
+SMOKE_ID="" ATOK=""
 cleanup() {
   admin -n $NS delete resourcerequest -l smoke=policy --ignore-not-found >/dev/null 2>&1 || true
   [[ -n $SMOKE_ID ]] && curl -s --cacert "$CA" -X DELETE -H "Authorization: Bearer $ATOK" "$KC/admin/realms/portal/clients/$SMOKE_ID" >/dev/null || true

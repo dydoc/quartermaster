@@ -50,8 +50,10 @@ func setupAdmission(t *testing.T) {
 	t.Helper()
 	requireEnv(t)
 	admOnce.Do(func() {
-		ctx := context.Background()
-		files, _ := filepath.Glob(filepath.Join(policyDir, "*.yaml"))
+		files, err := filepath.Glob(filepath.Join(policyDir, "*.yaml"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("no policy files in %s (err %v): tests would run without the policy", policyDir, err)
+		}
 		for _, f := range files {
 			b, err := os.ReadFile(f)
 			if err != nil {
@@ -66,14 +68,13 @@ func setupAdmission(t *testing.T) {
 		mustCreate(t, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: admNS}})
 		mustCreate(t, &rbacv1.ClusterRole{
 			ObjectMeta: metav1.ObjectMeta{Name: "adm-status-writer"},
-			Rules: []rbacv1.PolicyRule{{APIGroups: []string{"portal.example.com"}, Resources: []string{"resourcerequests", "resourcerequests/status"}, Verbs: []string{"patch", "update"}}},
+			Rules:      []rbacv1.PolicyRule{{APIGroups: []string{"portal.example.com"}, Resources: []string{"resourcerequests", "resourcerequests/status"}, Verbs: []string{"patch", "update"}}},
 		})
 		mustCreate(t, &rbacv1.ClusterRoleBinding{
 			ObjectMeta: metav1.ObjectMeta{Name: "adm-status-writer"},
 			RoleRef:    rbacv1.RoleRef{APIGroup: "rbac.authorization.k8s.io", Kind: "ClusterRole", Name: "adm-status-writer"},
 			Subjects:   []rbacv1.Subject{{APIGroup: "rbac.authorization.k8s.io", Kind: "Group", Name: writerGroup}},
 		})
-		_ = ctx
 	})
 }
 
