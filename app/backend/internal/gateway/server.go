@@ -28,7 +28,6 @@ type server struct {
 	store  Store
 	writer Writer // nil: writes answer 501 (canned mode)
 	token  [sha256.Size]byte
-	now    func() time.Time
 }
 
 // Option customises New.
@@ -42,7 +41,7 @@ func New(store Store, token string, opts ...Option) (http.Handler, error) {
 	if token == "" {
 		return nil, errors.New("gateway: shared bearer token must not be empty")
 	}
-	s := &server{store: store, token: sha256.Sum256([]byte(token)), now: time.Now}
+	s := &server{store: store, token: sha256.Sum256([]byte(token))}
 	for _, o := range opts {
 		o(s)
 	}

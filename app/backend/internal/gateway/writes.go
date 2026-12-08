@@ -67,8 +67,9 @@ func (s *server) createRequest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, out)
 }
 
-// POST /requests/{name}/decisions: body {"stage": "...", "action": "approve|reject"}. The approver
-// is stamped from the user token (see UserFromToken) and the timestamp by the gateway.
+// POST /requests/{name}/decisions: the portal sends the namespace, the resourceVersion it read, the
+// stage and the stage's full new decisions list. The gateway only checks the envelope and forwards
+// it as the user; it stamps nothing and decodes no token.
 func (s *server) appendDecision(w http.ResponseWriter, r *http.Request) {
 	token, ok := s.userToken(w, r)
 	if !ok {
@@ -79,23 +80,27 @@ func (s *server) appendDecision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Stage  string                  `json:"stage"`
-		Action portalv1.DecisionAction `json:"action"`
+		Namespace       string   `json:"namespace"`
+		ResourceVersion string   `json:"resourceVersion"`
+		StageIndex      *int     `json:"stageIndex"`
+		Stage           string   `json:"stage"`
+		Decisions       []Object `json:"decisions"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if body.Stage == "" || (body.Action != portalv1.DecisionApprove && body.Action != portalv1.DecisionReject) {
+	switch {
+	case body.Namespace == "":
+		writeError(w, http.StatusBadRequest, "namespace_required")
+		return
+	case body.ResourceVersion == "", body.Stage == "", body.StageIndex == nil, *body.StageIndex < 0, len(body.Decisions) == 0:
 		writeError(w, http.StatusBadRequest, "invalid_decision")
 		return
 	}
-	approver, err := UserFromToken(token, s.now())
-	if err != nil {
-		writeError(w, http.StatusUnauthorized, "user_token")
-		return
-	}
-	out, err := s.writer.AppendDecision(r.Context(), token, r.PathValue("name"),
-		DecisionInput{Stage: body.Stage, Action: body.Action, Approver: approver})
+	out, err := s.writer.PatchDecisions(r.Context(), token, DecisionsPatch{
+		Namespace: body.Namespace, Name: r.PathValue("name"), ResourceVersion: body.ResourceVersion,
+		StageIndex: *body.StageIndex, Stage: body.Stage, Decisions: body.Decisions,
+	})
 	if err != nil {
 		writeFailure(w, err)
 		return

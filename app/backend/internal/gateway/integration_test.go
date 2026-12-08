@@ -163,7 +163,7 @@ func startGateway(t *testing.T) (*httptest.Server, *Informer) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err := NewK8sWriter(envCfg, inf)
+	w, err := NewK8sWriter(envCfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,20 +285,48 @@ func TestAppendDecision(t *testing.T) {
 		return ok && len(s) == 2
 	})
 
-	// Concurrent decisions on different stages must both land (no clobbering).
+	// body is what the portal sends: the rv it last saw plus the stage's full new decisions list.
+	rv := func() string {
+		var cur unstructured.Unstructured
+		cur.SetAPIVersion("portal.example.com/v1")
+		cur.SetKind("ResourceRequest")
+		if err := adminC.Get(context.Background(), client.ObjectKey{Namespace: "portal", Name: "rr-decide"}, &cur); err != nil {
+			t.Fatal(err)
+		}
+		return cur.GetResourceVersion()
+	}
+	mkBody := func(rv string, idx int, stage, approver string) Object {
+		return Object{"namespace": "portal", "resourceVersion": rv, "stageIndex": idx, "stage": stage,
+			"decisions": []any{Object{"approver": approver, "timestamp": "2026-12-08T10:00:00Z", "action": "approve"}}}
+	}
+	path := "/requests/rr-decide/decisions"
+
+	// Concurrent decisions on different stages from the same resourceVersion: exactly one lands, the
+	// other is refused as stale (never clobbers). The loser retries with a fresh rv and lands too.
+	start := rv()
 	var wg sync.WaitGroup
 	codes := make([]int, 2)
-	bodies := make([]Object, 2)
-	for i, c := range []struct{ tok, stage string }{{a, "stage-a"}, {b, "stage-b"}} {
+	for i, c := range []struct{ tok, stage, who string }{{a, "stage-a", "approver-a"}, {b, "stage-b", "approver-b"}} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			codes[i], bodies[i] = post(t, srv, "/requests/rr-decide/decisions", c.tok, Object{"stage": c.stage, "action": "approve"})
+			codes[i], _ = post(t, srv, path, c.tok, mkBody(start, i, c.stage, c.who))
 		}()
 	}
 	wg.Wait()
-	if codes[0] != http.StatusOK || codes[1] != http.StatusOK {
-		t.Fatalf("concurrent decisions = %v %v", codes, bodies)
+	// A failed JSON-patch "test" is answered 422 by the apiserver, not 409; the portal treats both
+	// as "stale, re-read".
+	isStale := func(c int) bool { return c == http.StatusConflict || c == http.StatusUnprocessableEntity }
+	if !(codes[0] == 200 && isStale(codes[1])) && !(isStale(codes[0]) && codes[1] == 200) {
+		t.Fatalf("concurrent decisions = %v, want one 200 and one stale (409/422)", codes)
+	}
+	loser := 0
+	if codes[1] != 200 {
+		loser = 1
+	}
+	lc := []struct{ tok, stage, who string }{{a, "stage-a", "approver-a"}, {b, "stage-b", "approver-b"}}[loser]
+	if code, out := post(t, srv, path, lc.tok, mkBody(rv(), loser, lc.stage, lc.who)); code != http.StatusOK {
+		t.Fatalf("retry with fresh rv = %d %v", code, out)
 	}
 	var got portalDecisions
 	got.U.SetAPIVersion("portal.example.com/v1")
@@ -312,24 +340,33 @@ func TestAppendDecision(t *testing.T) {
 		}
 	}
 
-	// Errors: unknown stage, bad action, unknown request, missing token, expired token.
-	if code, body := post(t, srv, "/requests/rr-decide/decisions", a, Object{"stage": "nope", "action": "approve"}); code != 422 || body["error"] != "stage_not_found" {
-		t.Fatalf("unknown stage = %d %v", code, body)
+	// Stale rv and a stage name that no longer matches its index are refused by Kubernetes (the
+	// bare 422 of a failed JSON-patch test), not retried by the gateway.
+	if code, _ := post(t, srv, path, a, mkBody(start, 0, "stage-a", "approver-a")); code != http.StatusConflict && code != http.StatusUnprocessableEntity {
+		t.Fatalf("stale rv = %d, want 409/422", code)
 	}
-	if code, _ := post(t, srv, "/requests/rr-decide/decisions", a, Object{"stage": "stage-a", "action": "maybe"}); code != http.StatusBadRequest {
-		t.Fatalf("bad action = %d", code)
+	if code, _ := post(t, srv, path, a, mkBody(rv(), 0, "stage-b", "approver-a")); code != http.StatusConflict && code != http.StatusUnprocessableEntity {
+		t.Fatalf("stage/index mismatch = %d, want 409/422", code)
 	}
-	if code, _ := post(t, srv, "/requests/missing/decisions", a, Object{"stage": "stage-a", "action": "approve"}); code != http.StatusNotFound {
-		t.Fatalf("unknown request = %d", code)
+	// The gateway stamps nothing: a forged approver reaches the cluster and the policy refuses it.
+	if code, _ := post(t, srv, path, a, mkBody(rv(), 0, "stage-a", "approver-b")); code != http.StatusForbidden && code != http.StatusUnprocessableEntity {
+		t.Fatalf("forged approver = %d, want admission denial", code)
 	}
-	if code, body := post(t, srv, "/requests/rr-decide/decisions", "", Object{"stage": "stage-a", "action": "approve"}); code != http.StatusUnauthorized || body["error"] != "user_token" {
-		t.Fatalf("no token = %d %v", code, body)
+	// Envelope errors never reach Kubernetes.
+	bad := mkBody(rv(), 0, "stage-a", "approver-a")
+	delete(bad, "namespace")
+	if code, out := post(t, srv, path, a, bad); code != http.StatusBadRequest || out["error"] != "namespace_required" {
+		t.Fatalf("no namespace = %d %v", code, out)
 	}
-	if code, body := post(t, srv, "/requests/rr-decide/decisions", fakeJWT("approver-a", time.Now().Add(-time.Minute)), Object{"stage": "stage-a", "action": "approve"}); code != http.StatusUnauthorized || body["error"] != "user_token" {
-		t.Fatalf("expired token = %d %v", code, body)
+	if code, out := post(t, srv, path, "", mkBody(rv(), 0, "stage-a", "approver-a")); code != http.StatusUnauthorized || out["error"] != "user_token" {
+		t.Fatalf("no token = %d %v", code, out)
+	}
+	// A token the apiserver does not know: its 401 becomes {error:user_token}.
+	if code, out := post(t, srv, path, "not-a-known-token", mkBody(rv(), 0, "stage-a", "approver-a")); code != http.StatusUnauthorized || out["error"] != "user_token" {
+		t.Fatalf("unknown token = %d %v", code, out)
 	}
 	// A user without the patch verb is refused by Kubernetes, not by the gateway.
-	if code, _ := post(t, srv, "/requests/rr-decide/decisions", tokens["mallory"], Object{"stage": "stage-a", "action": "approve"}); code != http.StatusForbidden {
+	if code, _ := post(t, srv, path, tokens["mallory"], mkBody(rv(), 0, "stage-a", "mallory")); code != http.StatusForbidden {
 		t.Fatalf("mallory decision = %d, want 403", code)
 	}
 }

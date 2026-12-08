@@ -61,7 +61,7 @@ func main() {
 		if err != nil {
 			log.Fatalf("informer: %v", err)
 		}
-		w, err := gateway.NewK8sWriter(cfg, inf)
+		w, err := gateway.NewK8sWriter(cfg)
 		if err != nil {
 			log.Fatal(err)
 		}
