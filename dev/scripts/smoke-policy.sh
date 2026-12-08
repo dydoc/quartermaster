@@ -77,13 +77,13 @@ decide() { # name user approver. Raw PATCH like the gateway: approvers hold no r
 R=rr-smoke-$$
 new_request "$R" alice alice
 echo "policy decisions"
-expect_denied "bob forges approver 'carol'"            "approver must equal\|authenticated" decide "$R" bob carol
-expect_denied "carol (group approvers-b) on stage-a"   "eligible\|authenticated"            decide "$R" carol carol
+expect_denied "bob forges approver 'carol'"            "must be the authenticated user" decide "$R" bob carol
+expect_denied "carol (group approvers-b) on stage-a"   "not eligible for this stage"            decide "$R" carol carol
 expect_ok     "bob (group approvers-a) approves as himself" decide "$R" bob bob
-expect_denied "bob decides a second time"              "append\|exactly one\|eligible"      decide "$R" bob bob
+expect_denied "bob decides a second time"              "decides a stage once"      decide "$R" bob bob
 
 R2=rr-smoke-self-$$
 new_request "$R2" bob bob
-expect_denied "bob approves his own request"           "eligible\|authenticated"            decide "$R2" bob bob
+expect_denied "bob approves his own request"           "cannot decide their own request"            decide "$R2" bob bob
 
 [[ $fails -eq 0 ]] && echo "smoke: all passed" || { echo "smoke: $fails failed"; exit 1; }

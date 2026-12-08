@@ -21,6 +21,14 @@ spec:
       expression: oldObject.?status.?approvalStages.orValue([])
     - name: newS
       expression: object.?status.?approvalStages.orValue([])
+    # Every decision appended by this update, with the stage it went to, that stage's old state and
+    # its decisions before the update. Shrinking lists add nothing here; append-only rejects them.
+    - name: added
+      expression: >-
+        variables.newS.map(s, variables.oldS.filter(o, o.name == s.name).map(o,
+          size(s.?decisions.orValue([])) <= size(o.?decisions.orValue([])) ? [] :
+          s.decisions.slice(size(o.?decisions.orValue([])), size(s.decisions)).map(d,
+            {'stage': s.name, 'oldState': o.state, 'prior': o.?decisions.orValue([]), 'decision': d}))).flatten().flatten()
   validations:
     - expression: object.spec == oldObject.spec
       message: spec is immutable for everyone but the controller
@@ -36,20 +44,20 @@ spec:
           size(s.?decisions.orValue([])) >= size(o.?decisions.orValue([])) &&
           s.?decisions.orValue([]).slice(0, size(o.?decisions.orValue([]))) == o.?decisions.orValue([])))
       message: existing decisions are append-only
-    - expression: >-
-        size(variables.newS.map(s, s.?decisions.orValue([])).flatten()) ==
-        size(variables.oldS.map(s, s.?decisions.orValue([])).flatten()) + 1
+    - expression: size(variables.added) == 1
       message: exactly one decision must be appended
+    - expression: variables.added.all(a, a.decision.approver == request.userInfo.username)
+      message: the decision approver must be the authenticated user
+    - expression: variables.added.all(a, a.decision.approver != object.spec.requester)
+      message: the requester cannot decide their own request
+    - expression: variables.added.all(a, has(a.decision.timestamp))
+      message: the decision needs a timestamp
+    - expression: variables.added.all(a, a.oldState == 'active')
+      message: decisions go on an active stage only
+    - expression: variables.added.all(a, !a.prior.exists(e, e.approver == request.userInfo.username))
+      message: each approver decides a stage once
     - expression: >-
-        variables.newS.all(s,
-          variables.oldS.filter(o, o.name == s.name).all(o,
-            size(s.?decisions.orValue([])) == size(o.?decisions.orValue([])) ||
-            (o.state == 'active' &&
-             s.decisions[size(o.?decisions.orValue([]))].approver == request.userInfo.username &&
-             s.decisions[size(o.?decisions.orValue([]))].approver != object.spec.requester &&
-             has(s.decisions[size(o.?decisions.orValue([]))].timestamp) &&
-             !o.?decisions.orValue([]).exists(e, e.approver == request.userInfo.username) &&
-             object.spec.approvalStages.filter(r, r.name == s.name).exists(r,
-               request.userInfo.username in r.?resolvedUsers.orValue([]) ||
-               request.userInfo.groups.exists(g, g in r.?resolvedGroups.orValue([]))))))
-      message: the new decision must be by the authenticated, eligible, non-requester user, once, on an active stage
+        variables.added.all(a, object.spec.approvalStages.filter(r, r.name == a.stage).exists(r,
+          request.userInfo.username in r.?resolvedUsers.orValue([]) ||
+          request.userInfo.groups.exists(g, g in r.?resolvedGroups.orValue([]))))
+      message: the approver is not eligible for this stage

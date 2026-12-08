@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -29,6 +30,19 @@ const (
 	controllerUser = "system:serviceaccount:portal-system:controller"
 	writerGroup    = "status-writers" // RBAC only: may patch resourcerequests/status
 	policyDir      = "../../../../dev/policy"
+)
+
+// Policy messages (dev/policy), one per rule.
+const (
+	msgSpec     = "spec is immutable"
+	msgOwned    = "controller-owned"
+	msgAppend   = "append-only"
+	msgOne      = "exactly one decision"
+	msgCaller   = "must be the authenticated user"
+	msgSelf     = "cannot decide their own request"
+	msgActive   = "active stage only"
+	msgOnce     = "decides a stage once"
+	msgEligible = "not eligible for this stage"
 )
 
 var admOnce sync.Once
@@ -68,7 +82,7 @@ func setupAdmission(t *testing.T) {
 		mustCreate(t, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: admNS}})
 		mustCreate(t, &rbacv1.ClusterRole{
 			ObjectMeta: metav1.ObjectMeta{Name: "adm-status-writer"},
-			Rules:      []rbacv1.PolicyRule{{APIGroups: []string{"portal.example.com"}, Resources: []string{"resourcerequests", "resourcerequests/status"}, Verbs: []string{"patch", "update"}}},
+			Rules:      []rbacv1.PolicyRule{{APIGroups: []string{"portal.example.com"}, Resources: []string{"resourcerequests", "resourcerequests/status", "provisionedresources/status"}, Verbs: []string{"patch", "update"}}},
 		})
 		mustCreate(t, &rbacv1.ClusterRoleBinding{
 			ObjectMeta: metav1.ObjectMeta{Name: "adm-status-writer"},
@@ -132,7 +146,8 @@ func patchStatus(c client.Client, name string, stages []stage, extra map[string]
 	return c.Status().Patch(context.Background(), u, client.RawPatch(types.MergePatchType, body))
 }
 
-func wantDenied(t *testing.T, err error, what string) {
+// wantDenied wants an admission denial that carries the policy message for the rule under test.
+func wantDenied(t *testing.T, err error, what, msg string) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("%s: accepted, want denied", what)
@@ -140,16 +155,19 @@ func wantDenied(t *testing.T, err error, what string) {
 	if !apierrors.IsInvalid(err) && !apierrors.IsForbidden(err) {
 		t.Fatalf("%s: %v, want an admission denial", what, err)
 	}
+	if !strings.Contains(err.Error(), msg) {
+		t.Fatalf("%s: denied for another reason: %v, want %q", what, err, msg)
+	}
 }
 
 // waitDenied retries until the freshly created policy binding is active, then returns the denial.
-func waitDenied(t *testing.T, try func() error, what string) {
+func waitDenied(t *testing.T, try func() error, what, msg string) {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		err := try()
 		if err != nil {
-			wantDenied(t, err, what)
+			wantDenied(t, err, what, msg)
 			return
 		}
 		if time.Now().After(deadline) {
@@ -166,7 +184,7 @@ func TestStatusPolicyApproverMustBeCaller(t *testing.T) {
 	dana := clientAs(t, "dana", "approvers-a")
 	waitDenied(t, func() error {
 		return patchStatus(dana, "rr-forge", activeStages(decision("bob", "approve")), nil)
-	}, "forged approver")
+	}, "forged approver", msgCaller)
 
 	if err := patchStatus(dana, "rr-forge", activeStages(decision("dana", "approve")), nil); err != nil {
 		t.Fatalf("honest approver: %v", err)
@@ -179,9 +197,9 @@ func TestStatusPolicyEligibility(t *testing.T) {
 	mallory := clientAs(t, "mallory")
 	waitDenied(t, func() error {
 		return patchStatus(mallory, "rr-elig", activeStages(decision("mallory", "approve")), nil)
-	}, "non-approver")
+	}, "non-approver", msgEligible)
 	// approvers-b may not decide stage-a.
-	wantDenied(t, patchStatus(clientAs(t, "ben", "approvers-b"), "rr-elig", activeStages(decision("ben", "approve")), nil), "wrong stage group")
+	wantDenied(t, patchStatus(clientAs(t, "ben", "approvers-b"), "rr-elig", activeStages(decision("ben", "approve")), nil), "wrong stage group", msgEligible)
 	// bob is eligible by name (resolvedUsers), no group needed.
 	if err := patchStatus(clientAs(t, "bob"), "rr-elig", activeStages(decision("bob", "approve")), nil); err != nil {
 		t.Fatalf("approver by resolvedUsers: %v", err)
@@ -192,15 +210,15 @@ func TestStatusPolicyRequesterCannotApprove(t *testing.T) {
 	newAdmRequest(t, "rr-self", activeStages())
 	// alice is the requester and also in the approver group.
 	err := patchStatus(clientAs(t, "alice", "approvers-a"), "rr-self", activeStages(decision("alice", "approve")), nil)
-	wantDenied(t, err, "requester approving own request")
+	wantDenied(t, err, "requester approving own request", msgSelf)
 }
 
 func TestStatusPolicyAppendOnly(t *testing.T) {
 	newAdmRequest(t, "rr-append", activeStages(decision("dana", "approve")))
 	erin := clientAs(t, "erin", "approvers-a")
-	wantDenied(t, patchStatus(erin, "rr-append", activeStages(decision("dana", "reject"), decision("erin", "approve")), nil), "rewritten old decision")
-	wantDenied(t, patchStatus(erin, "rr-append", activeStages(), nil), "dropped old decision")
-	wantDenied(t, patchStatus(erin, "rr-append", activeStages(decision("dana", "approve"), decision("erin", "approve"), decision("erin", "approve")), nil), "two decisions at once")
+	wantDenied(t, patchStatus(erin, "rr-append", activeStages(decision("dana", "reject"), decision("erin", "approve")), nil), "rewritten old decision", msgAppend)
+	wantDenied(t, patchStatus(erin, "rr-append", activeStages(), nil), "dropped old decision", msgAppend)
+	wantDenied(t, patchStatus(erin, "rr-append", activeStages(decision("dana", "approve"), decision("erin", "approve"), decision("erin", "approve")), nil), "two decisions at once", msgOne)
 	if err := patchStatus(erin, "rr-append", activeStages(decision("dana", "approve"), decision("erin", "approve")), nil); err != nil {
 		t.Fatalf("honest append after an existing decision: %v", err)
 	}
@@ -212,10 +230,10 @@ func TestStatusPolicyControllerFieldsFrozen(t *testing.T) {
 	ok := decision("dana", "approve")
 	withState := activeStages(ok)
 	withState[0]["state"] = "completed"
-	wantDenied(t, patchStatus(dana, "rr-frozen", withState, nil), "changed stage state")
-	wantDenied(t, patchStatus(dana, "rr-frozen", activeStages(ok), map[string]any{"phase": "approved"}), "changed phase")
-	wantDenied(t, patchStatus(dana, "rr-frozen", activeStages(ok), map[string]any{"notificationSent": true}), "changed notificationSent")
-	wantDenied(t, patchStatus(dana, "rr-frozen", activeStages(ok), map[string]any{"failureReason": "x"}), "changed failureReason")
+	wantDenied(t, patchStatus(dana, "rr-frozen", withState, nil), "changed stage state", msgOwned)
+	wantDenied(t, patchStatus(dana, "rr-frozen", activeStages(ok), map[string]any{"phase": "approved"}), "changed phase", msgOwned)
+	wantDenied(t, patchStatus(dana, "rr-frozen", activeStages(ok), map[string]any{"notificationSent": true}), "changed notificationSent", msgOwned)
+	wantDenied(t, patchStatus(dana, "rr-frozen", activeStages(ok), map[string]any{"failureReason": "x"}), "changed failureReason", msgOwned)
 }
 
 func TestStatusPolicyStageAndDuplicate(t *testing.T) {
@@ -223,9 +241,9 @@ func TestStatusPolicyStageAndDuplicate(t *testing.T) {
 	// stage-b is pending in the old object.
 	pend := activeStages(decision("dana", "approve"))
 	pend[1]["decisions"] = []any{decision("ben", "approve")}
-	wantDenied(t, patchStatus(clientAs(t, "ben", "approvers-b"), "rr-stage", pend, nil), "decision on a non-active stage")
+	wantDenied(t, patchStatus(clientAs(t, "ben", "approvers-b"), "rr-stage", pend, nil), "decision on a non-active stage", msgActive)
 	// dana decides stage-a a second time.
-	wantDenied(t, patchStatus(clientAs(t, "dana", "approvers-a"), "rr-stage", activeStages(decision("dana", "approve"), decision("dana", "approve")), nil), "second decision by the same user")
+	wantDenied(t, patchStatus(clientAs(t, "dana", "approvers-a"), "rr-stage", activeStages(decision("dana", "approve"), decision("dana", "approve")), nil), "second decision by the same user", msgOnce)
 }
 
 func TestStatusPolicySpecAndController(t *testing.T) {
@@ -239,7 +257,7 @@ func TestStatusPolicySpecAndController(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = unstructured.SetNestedField(u.Object, int64(7), "spec", "previousGeneration")
-	wantDenied(t, clientAs(t, "dana", "approvers-a").Update(ctx, u), "changed spec")
+	wantDenied(t, clientAs(t, "dana", "approvers-a").Update(ctx, u), "changed spec", msgSpec)
 
 	// The controller keeps full control of phase and state.
 	ctrl := clientAs(t, controllerUser)
