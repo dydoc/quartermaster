@@ -192,6 +192,8 @@ The k3s API server validates Keycloak access tokens: issuer `https://qm-keycloak
 
 Requester create is bound by user name, not `system:authenticated`, because that group includes every ServiceAccount (the gateway could then write requests).
 
+`make smoke-policy` checks the Status Policy end to end with real tokens (it creates a temporary Keycloak client `smoke` with password grant through the admin API and deletes it again; the realm and a running Keycloak are left untouched): the username/groups reach the policy as expected, forged, ineligible, repeated and self approvals are denied, an honest approval is accepted. Needs `dev-up` and `oidc-up`.
+
 Check as a user (the realm client has no password grant; for a quick test enable *Direct access grants* on client `claimant` in the admin console, which `make oidc-down oidc-up` resets):
 
 ```sh

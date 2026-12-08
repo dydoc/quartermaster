@@ -46,7 +46,7 @@ endif
 
 .PHONY: help preflight preflight-podman machine-status podman-machine network \
         dev-up dev-down dev-status dev-env \
-        oidc-up oidc-down mailpit-up mailpit-down pki hosts-check check-cluster install
+        oidc-up oidc-down mailpit-up mailpit-down pki hosts-check check-cluster install smoke-policy
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -107,6 +107,9 @@ install: check-cluster ## Apply CRDs and RBAC to the dev cluster (k3d-mgmt, neve
 	$(KUBECTL) apply -f fixtures/00-namespace.yaml
 	$(KUBECTL) apply -f rbac/
 	$(KUBECTL) apply -f policy/
+
+smoke-policy: install hosts-check ## Smoke-test the ResourceRequest Status Policy with real Keycloak tokens (needs dev-up, oidc-up)
+	@./scripts/smoke-policy.sh $(KUBE_DIR)/$(CLUSTER).yaml k3d-$(CLUSTER) https://$(KEYCLOAK_HOST):$(KEYCLOAK_PORT) $(PKI_DIR)/ca.crt
 
 # ─── Keycloak (OIDC Identity Provider) ───────────────────────────────────────
 # Realm: idp/realm.json, imported on first start. `oidc-down` removes the
