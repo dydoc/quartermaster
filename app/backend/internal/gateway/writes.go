@@ -70,7 +70,7 @@ func (s *server) createRequest(w http.ResponseWriter, r *http.Request) {
 // POST /requests/{name}/decisions: the portal sends the namespace, the resourceVersion it read, the
 // stage and the stage's full new decisions list. The gateway only checks the envelope and forwards
 // it as the user; it stamps nothing and decodes no token.
-func (s *server) appendDecision(w http.ResponseWriter, r *http.Request) {
+func (s *server) replaceDecisions(w http.ResponseWriter, r *http.Request) {
 	token, ok := s.userToken(w, r)
 	if !ok {
 		return
@@ -80,11 +80,11 @@ func (s *server) appendDecision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Namespace       string   `json:"namespace"`
-		ResourceVersion string   `json:"resourceVersion"`
-		StageIndex      *int     `json:"stageIndex"`
-		Stage           string   `json:"stage"`
-		Decisions       []Object `json:"decisions"`
+		Namespace       string            `json:"namespace"`
+		ResourceVersion string            `json:"resourceVersion"`
+		StageIndex      *int              `json:"stageIndex"`
+		Stage           string            `json:"stage"`
+		Decisions       []json.RawMessage `json:"decisions"`
 	}
 	if !decodeBody(w, r, &body) {
 		return

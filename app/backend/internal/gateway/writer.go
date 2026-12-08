@@ -32,7 +32,7 @@ type DecisionsPatch struct {
 	Namespace, Name, ResourceVersion string
 	StageIndex                       int
 	Stage                            string
-	Decisions                        []Object
+	Decisions                        []json.RawMessage
 }
 
 // Writer performs the writes. Every call acts with the caller's own token and nothing else.

@@ -42,7 +42,7 @@ func fakeAPI(t *testing.T, status int, resp string) (*K8sWriter, *[]seen) {
 
 func TestPatchDecisionsRequest(t *testing.T) {
 	w, reqs := fakeAPI(t, 200, `{"kind":"ResourceRequest"}`)
-	dec := []Object{{"approver": "a", "timestamp": "t", "action": "approve"}}
+	dec := []json.RawMessage{json.RawMessage(`{"approver":"a","timestamp":"t","action":"approve"}`)}
 	out, err := w.PatchDecisions(context.Background(), "user-tok", DecisionsPatch{
 		Namespace: "portal", Name: "rr-1", ResourceVersion: "42", StageIndex: 1, Stage: "stage-b", Decisions: dec,
 	})
@@ -76,7 +76,7 @@ func TestPatchDecisionsRequest(t *testing.T) {
 func TestPatchDecisionsConflictIsNotRetried(t *testing.T) {
 	w, reqs := fakeAPI(t, 409, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Conflict","code":409}`)
 	_, err := w.PatchDecisions(context.Background(), "tok", DecisionsPatch{
-		Namespace: "portal", Name: "rr-1", ResourceVersion: "1", StageIndex: 0, Stage: "s", Decisions: []Object{{}},
+		Namespace: "portal", Name: "rr-1", ResourceVersion: "1", StageIndex: 0, Stage: "s", Decisions: []json.RawMessage{json.RawMessage(`{}`)},
 	})
 	if !apierrors.IsConflict(err) {
 		t.Fatalf("err = %v, want conflict", err)

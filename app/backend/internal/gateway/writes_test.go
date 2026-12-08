@@ -91,7 +91,7 @@ func TestDecisionForwardedAsIs(t *testing.T) {
 	fw := &fakeWriter{out: Object{"kind": "ResourceRequest"}}
 	// Opaque entries: the gateway must not stamp, rewrite or validate them.
 	b := validBody()
-	b["decisions"] = []any{map[string]any{"approver": "whoever", "anything": 1}}
+	b["decisions"] = []any{map[string]any{"approver": "whoever", "anything": 1}, "not-an-object"}
 	code, body := postDecision(t, fw, "tok", b)
 	if code != http.StatusOK || body["kind"] != "ResourceRequest" {
 		t.Fatalf("got %d %v", code, body)
@@ -101,7 +101,7 @@ func TestDecisionForwardedAsIs(t *testing.T) {
 	}
 	want := DecisionsPatch{
 		Namespace: "portal", Name: "rr-1", ResourceVersion: "42", StageIndex: 1, Stage: "stage-b",
-		Decisions: []Object{{"approver": "whoever", "anything": float64(1)}},
+		Decisions: []json.RawMessage{json.RawMessage(`{"anything":1,"approver":"whoever"}`), json.RawMessage(`"not-an-object"`)},
 	}
 	if !reflect.DeepEqual(*fw.got, want) {
 		t.Errorf("forwarded %+v, want %+v", *fw.got, want)

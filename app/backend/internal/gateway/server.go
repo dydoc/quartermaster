@@ -53,7 +53,7 @@ func New(store Store, token string, opts ...Option) (http.Handler, error) {
 	mux.HandleFunc("GET /catalogue", s.list(KindCatalogue))
 	mux.HandleFunc("GET /events", s.events)
 	mux.HandleFunc("POST /requests", s.createRequest)
-	mux.HandleFunc("POST /requests/{name}/decisions", s.appendDecision)
+	mux.HandleFunc("POST /requests/{name}/decisions", s.replaceDecisions)
 	return logRequests(s.auth(mux)), nil
 }
 
