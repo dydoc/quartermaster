@@ -32,32 +32,43 @@ spec:
   validations:
     - expression: object.spec == oldObject.spec
       message: spec is immutable for everyone but the controller
+      reason: Forbidden
     - expression: >-
         object.?status.?phase.orValue('') == oldObject.?status.?phase.orValue('') &&
         object.?status.?notificationSent.orValue(false) == oldObject.?status.?notificationSent.orValue(false) &&
         object.?status.?failureReason.orValue('') == oldObject.?status.?failureReason.orValue('')
       message: phase, notificationSent and failureReason are controller-owned
+      reason: Forbidden
     - expression: variables.newS.map(s, [s.name, s.state]) == variables.oldS.map(s, [s.name, s.state])
       message: stage names and states are controller-owned
+      reason: Forbidden
     - expression: >-
         variables.newS.all(s, variables.oldS.filter(o, o.name == s.name).all(o,
           size(s.?decisions.orValue([])) >= size(o.?decisions.orValue([])) &&
           s.?decisions.orValue([]).slice(0, size(o.?decisions.orValue([]))) == o.?decisions.orValue([])))
       message: existing decisions are append-only
+      reason: Forbidden
     - expression: size(variables.added) == 1
       message: exactly one decision must be appended
+      reason: Forbidden
     - expression: variables.added.all(a, a.decision.approver == request.userInfo.username)
       message: the decision approver must be the authenticated user
+      reason: Forbidden
     - expression: variables.added.all(a, a.decision.approver != object.spec.requester)
       message: the requester cannot decide their own request
+      reason: Forbidden
     - expression: variables.added.all(a, has(a.decision.timestamp))
       message: the decision needs a timestamp
+      reason: Forbidden
     - expression: variables.added.all(a, a.oldState == 'active')
       message: decisions go on an active stage only
+      reason: Forbidden
     - expression: variables.added.all(a, !a.prior.exists(e, e.approver == request.userInfo.username))
       message: each approver decides a stage once
+      reason: Forbidden
     - expression: >-
         variables.added.all(a, object.spec.approvalStages.filter(r, r.name == a.stage).exists(r,
           request.userInfo.username in r.?resolvedUsers.orValue([]) ||
           request.userInfo.groups.exists(g, g in r.?resolvedGroups.orValue([]))))
       message: the approver is not eligible for this stage
+      reason: Forbidden

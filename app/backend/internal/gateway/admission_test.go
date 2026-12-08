@@ -152,8 +152,8 @@ func wantDenied(t *testing.T, err error, what, msg string) {
 	if err == nil {
 		t.Fatalf("%s: accepted, want denied", what)
 	}
-	if !apierrors.IsInvalid(err) && !apierrors.IsForbidden(err) {
-		t.Fatalf("%s: %v, want an admission denial", what, err)
+	if !apierrors.IsForbidden(err) {
+		t.Fatalf("%s: %v, want 403 Forbidden (policy denial, distinct from the 422 of a stale resourceVersion)", what, err)
 	}
 	if !strings.Contains(err.Error(), msg) {
 		t.Fatalf("%s: denied for another reason: %v, want %q", what, err, msg)
