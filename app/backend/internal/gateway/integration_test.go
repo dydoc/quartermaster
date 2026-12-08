@@ -112,7 +112,7 @@ func loadFixture(t *testing.T, rel string) *unstructured.Unstructured {
 }
 
 // applyFixture creates the object, then writes its status through the subresource as the controller
-// (the status policy forbids everyone else from setting phase or stage state).
+// (the status policy forbids everyone else from setting phase or stage state; the controller may write all portal CRDs).
 func applyFixture(t *testing.T, rel string) *unstructured.Unstructured {
 	t.Helper()
 	u := loadFixture(t, rel)
@@ -120,11 +120,7 @@ func applyFixture(t *testing.T, rel string) *unstructured.Unstructured {
 	mustCreate(t, u)
 	if hasStatus {
 		_ = unstructured.SetNestedMap(u.Object, status, "status")
-		c := adminC
-		if u.GetKind() == "ResourceRequest" {
-			c = clientAs(t, controllerUser)
-		}
-		if err := c.Status().Update(context.Background(), u); err != nil {
+		if err := clientAs(t, controllerUser).Status().Update(context.Background(), u); err != nil {
 			t.Fatal(err)
 		}
 	}
