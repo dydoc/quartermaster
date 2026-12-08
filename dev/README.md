@@ -190,6 +190,8 @@ The k3s API server validates Keycloak access tokens: issuer `https://qm-keycloak
 | SA `portal-system/gateway` | get/list/watch the 3 portal CRDs only; writes use the user's token |
 | SA `portal-system/controller` | full on the portal CRDs and `demoresources`, events, leases |
 
+The Status Policy applies to every identity except the controller SA, cluster-admin included, and denies any ResourceRequest update that is not exactly one new eligible decision (labels, annotations and finalizers too). Break-glass in dev: `kubectl delete validatingadmissionpolicybinding resourcerequest-status`; `make install` restores it.
+
 Requester create is bound by user name, not `system:authenticated`, because that group includes every ServiceAccount (the gateway could then write requests).
 
 `make smoke-policy` checks the Status Policy end to end with real tokens (it creates a temporary Keycloak client `smoke` with password grant through the admin API and deletes it again; the realm and a running Keycloak are left untouched): the username/groups reach the policy as expected, forged, ineligible, repeated and self approvals are denied, an honest approval is accepted. Needs `dev-up` and `oidc-up`.
