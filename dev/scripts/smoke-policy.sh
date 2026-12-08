@@ -64,12 +64,13 @@ new_request() { # name creator requester
   admin --as=system:serviceaccount:portal-system:controller -n $NS patch resourcerequest "$1" --subresource=status --type=merge \
     -p '{"status":{"phase":"pending","approvalStages":[{"name":"stage-a","state":"active"},{"name":"stage-b","state":"pending"}]}}' >/dev/null
 }
-decide() { # name user approver. Raw PATCH like the gateway: approvers hold no read verbs, kubectl patch would GET first.
-  local v=TOK_$2 code
+decide() { # name user approver [prior-approver]: the patch replaces the decisions array, so a prior decision must be resent. Raw PATCH like the gateway: approvers hold no read verbs, kubectl patch would GET first.
+  local v=TOK_$2 code prior=""
+  [[ -n ${4:-} ]] && prior="{\"approver\":\"$4\",\"action\":\"approve\",\"timestamp\":\"2026-12-08T10:00:00Z\"},"
   code=$(curl -s --cacert "$TMP/k8s-ca.crt" -o "$TMP/body" -w '%{http_code}' -X PATCH -H "Authorization: Bearer ${!v}" \
     -H 'Content-Type: application/merge-patch+json' \
     "$SERVER/apis/portal.example.com/v1/namespaces/$NS/resourcerequests/$1/status" \
-    -d "{\"status\":{\"approvalStages\":[{\"name\":\"stage-a\",\"state\":\"active\",\"decisions\":[{\"approver\":\"$3\",\"action\":\"approve\",\"timestamp\":\"2026-12-08T10:00:00Z\"}]},{\"name\":\"stage-b\",\"state\":\"pending\"}]}}")
+    -d "{\"status\":{\"approvalStages\":[{\"name\":\"stage-a\",\"state\":\"active\",\"decisions\":[${prior}{\"approver\":\"$3\",\"action\":\"approve\",\"timestamp\":\"2026-12-08T10:00:00Z\"}]},{\"name\":\"stage-b\",\"state\":\"pending\"}]}}")
   [[ $code == 2* ]] && return 0
   cat "$TMP/body" >&2; return 1
 }
@@ -80,7 +81,7 @@ echo "policy decisions"
 expect_denied "bob forges approver 'carol'"            "must be the authenticated user" decide "$R" bob carol
 expect_denied "carol (group approvers-b) on stage-a"   "not eligible for this stage"            decide "$R" carol carol
 expect_ok     "bob (group approvers-a) approves as himself" decide "$R" bob bob
-expect_denied "bob decides a second time"              "decides a stage once"      decide "$R" bob bob
+expect_denied "bob decides a second time"              "decides a stage once"      decide "$R" bob bob bob
 
 R2=rr-smoke-self-$$
 new_request "$R2" bob bob
