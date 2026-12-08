@@ -57,8 +57,9 @@ func TestMain(m *testing.M) {
 	}
 	tokenFile := filepath.Join(os.TempDir(), fmt.Sprintf("gw-tokens-%d.csv", os.Getpid()))
 	var buf bytes.Buffer
+	groups := map[string]string{"approver-a": "approvers-a", "approver-b": "approvers-b"}
 	for _, u := range []string{"alice", "approver-a", "approver-b", "mallory"} {
-		fmt.Fprintf(&buf, "%s,%s,%s\n", tokens[u], u, u)
+		fmt.Fprintf(&buf, "%s,%s,%s,%q\n", tokens[u], u, u, groups[u])
 	}
 	if err := os.WriteFile(tokenFile, buf.Bytes(), 0o600); err != nil {
 		panic(err)
@@ -110,7 +111,8 @@ func loadFixture(t *testing.T, rel string) *unstructured.Unstructured {
 	return u
 }
 
-// applyFixture creates the object, then writes its status through the subresource.
+// applyFixture creates the object, then writes its status through the subresource as the controller
+// (the status policy forbids everyone else from setting phase or stage state).
 func applyFixture(t *testing.T, rel string) *unstructured.Unstructured {
 	t.Helper()
 	u := loadFixture(t, rel)
@@ -118,7 +120,11 @@ func applyFixture(t *testing.T, rel string) *unstructured.Unstructured {
 	mustCreate(t, u)
 	if hasStatus {
 		_ = unstructured.SetNestedMap(u.Object, status, "status")
-		if err := adminC.Status().Update(context.Background(), u); err != nil {
+		c := adminC
+		if u.GetKind() == "ResourceRequest" {
+			c = clientAs(t, controllerUser)
+		}
+		if err := c.Status().Update(context.Background(), u); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -128,6 +134,7 @@ func applyFixture(t *testing.T, rel string) *unstructured.Unstructured {
 func setupCluster(t *testing.T) {
 	t.Helper()
 	requireEnv(t)
+	setupAdmission(t)
 	ctx := context.Background()
 	if err := adminC.Get(ctx, client.ObjectKey{Name: "portal"}, &corev1.Namespace{}); err == nil {
 		return
@@ -270,10 +277,10 @@ func TestAppendDecision(t *testing.T) {
 	u := &unstructured.Unstructured{Object: body}
 	_ = unstructured.SetNestedSlice(u.Object, []any{
 		map[string]any{"name": "stage-a", "state": "active"},
-		map[string]any{"name": "stage-b", "state": "pending"},
+		map[string]any{"name": "stage-b", "state": "active"}, // both active: approvers write concurrently
 	}, "status", "approvalStages")
 	_ = unstructured.SetNestedField(u.Object, "pending", "status", "phase")
-	if err := adminC.Status().Update(context.Background(), u); err != nil {
+	if err := clientAs(t, controllerUser).Status().Update(context.Background(), u); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool {

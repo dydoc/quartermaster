@@ -38,9 +38,10 @@ fixtures: check-context ## Apply CRDs + fixtures to the dev cluster (runs dev-up
 	$(KUBECTL) apply -f $(CRD_DIR)
 	$(KUBECTL) wait --for=condition=Established crd --all --timeout=30s
 	$(KUBECTL) apply -f ../../dev/fixtures/ -R
-	@# status is a subresource, so a plain apply drops it: write it separately
+	@# status is a subresource, so a plain apply drops it: write it separately, as the controller
+	@# (dev/policy forbids anyone else from setting phase or stage state)
 	@for f in ../../dev/fixtures/requests/*.yaml ../../dev/fixtures/20-provisioned.yaml; do \
-	  $(KUBECTL) apply --server-side --force-conflicts --subresource=status -f $$f || exit 1; done
+	  $(KUBECTL) --as=system:serviceaccount:portal-system:controller apply --server-side --force-conflicts --subresource=status -f $$f || exit 1; done
 
 test: ## Run tests (downloads envtest assets on first use; fails if they are missing)
 	@test -n '$(ENVTEST_ASSETS)' || { echo "envtest assets not found: run '$(SETUP_ENVTEST) use -p path' or set ENVTEST_ASSETS"; exit 1; }

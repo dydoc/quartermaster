@@ -1,0 +1,55 @@
+# ResourceRequest Status Policy (design: c4_container "ResourceRequest Status Policy").
+# Every identity except the controller SA may only append ONE eligible decision to an active stage;
+# spec and every controller-owned field stay unchanged. Tests: app/backend/internal/gateway/admission_test.go.
+# Groups are matched exactly against request.userInfo.groups (dev k3d: --oidc-groups-prefix empty, ADR 0002).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: resourcerequest-status}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [portal.example.com]
+        apiVersions: ["*"]
+        operations: [UPDATE]
+        resources: [resourcerequests, resourcerequests/status]
+  matchConditions:
+    - name: not-the-controller
+      expression: request.userInfo.username != 'system:serviceaccount:portal-system:controller'
+  variables:
+    - name: oldS
+      expression: oldObject.?status.?approvalStages.orValue([])
+    - name: newS
+      expression: object.?status.?approvalStages.orValue([])
+  validations:
+    - expression: object.spec == oldObject.spec
+      message: spec is immutable for everyone but the controller
+    - expression: >-
+        object.?status.?phase.orValue('') == oldObject.?status.?phase.orValue('') &&
+        object.?status.?notificationSent.orValue(false) == oldObject.?status.?notificationSent.orValue(false) &&
+        object.?status.?failureReason.orValue('') == oldObject.?status.?failureReason.orValue('')
+      message: phase, notificationSent and failureReason are controller-owned
+    - expression: variables.newS.map(s, [s.name, s.state]) == variables.oldS.map(s, [s.name, s.state])
+      message: stage names and states are controller-owned
+    - expression: >-
+        variables.newS.all(s, variables.oldS.filter(o, o.name == s.name).all(o,
+          size(s.?decisions.orValue([])) >= size(o.?decisions.orValue([])) &&
+          s.?decisions.orValue([]).slice(0, size(o.?decisions.orValue([]))) == o.?decisions.orValue([])))
+      message: existing decisions are append-only
+    - expression: >-
+        size(variables.newS.map(s, s.?decisions.orValue([])).flatten()) ==
+        size(variables.oldS.map(s, s.?decisions.orValue([])).flatten()) + 1
+      message: exactly one decision must be appended
+    - expression: >-
+        variables.newS.all(s,
+          variables.oldS.filter(o, o.name == s.name).all(o,
+            size(s.?decisions.orValue([])) == size(o.?decisions.orValue([])) ||
+            (o.state == 'active' &&
+             s.decisions[size(o.?decisions.orValue([]))].approver == request.userInfo.username &&
+             s.decisions[size(o.?decisions.orValue([]))].approver != object.spec.requester &&
+             has(s.decisions[size(o.?decisions.orValue([]))].timestamp) &&
+             !o.?decisions.orValue([]).exists(e, e.approver == request.userInfo.username) &&
+             object.spec.approvalStages.filter(r, r.name == s.name).exists(r,
+               request.userInfo.username in r.?resolvedUsers.orValue([]) ||
+               request.userInfo.groups.exists(g, g in r.?resolvedGroups.orValue([]))))))
+      message: the new decision must be by the authenticated, eligible, non-requester user, once, on an active stage

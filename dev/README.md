@@ -180,13 +180,13 @@ Keycloak admin console: `admin` / `admin`.
 
 The k3s API server validates Keycloak access tokens: issuer `https://qm-keycloak:8443/realms/portal`, client id (audience) `resource-portal`, username from `preferred_username` (no prefix), groups from `groups` (**empty prefix**, so RBAC group names are the plain IdP names; an IdP group named `system:masters` would grant admin: acceptable only because the dev realm is ours). The dev CA is mounted into the k3s container by `make dev-up`. Access tokens live 1h; there is no refresh logic. The realm adds `sub`, `preferred_username`, `email` and the audience as client mappers (the import replaces Keycloak's built-in scopes).
 
-`make install` applies `crds/` and `rbac/` to the dev cluster only: it uses `dev/.kube/mgmt.yaml` with context `k3d-mgmt`, ignores `$KUBECONFIG` and `~/.kube/config`, and refuses if that cluster is missing or unreachable:
+`make install` applies `crds/`, `rbac/` and `policy/` (the ResourceRequest Status Policy, a ValidatingAdmissionPolicy) to the dev cluster only: it uses `dev/.kube/mgmt.yaml` with context `k3d-mgmt`, ignores `$KUBECONFIG` and `~/.kube/config`, and refuses if that cluster is missing or unreachable:
 
 | Subject | Can |
 |---|---|
 | alice, bob, carol, dana (User) | create `resourcerequests` in ns `portal` |
 | any authenticated | read `resourcecatalogues` |
-| groups `approvers-a`, `approvers-b` | patch `resourcerequests/status` in ns `portal` (the whole status until the VAP exists); no read verbs |
+| groups `approvers-a`, `approvers-b` | patch `resourcerequests/status` in ns `portal`, limited by the Status Policy to one eligible decision; no read verbs (so `kubectl patch` fails on its GET: send a raw PATCH) |
 | SA `portal-system/gateway` | get/list/watch the 3 portal CRDs only; writes use the user's token |
 | SA `portal-system/controller` | full on the portal CRDs and `demoresources`, events, leases |
 

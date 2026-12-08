@@ -106,6 +106,7 @@ install: check-cluster ## Apply CRDs and RBAC to the dev cluster (k3d-mgmt, neve
 	$(KUBECTL) wait --for=condition=Established -f crds/ --timeout=30s
 	$(KUBECTL) apply -f fixtures/00-namespace.yaml
 	$(KUBECTL) apply -f rbac/
+	$(KUBECTL) apply -f policy/
 
 # ─── Keycloak (OIDC Identity Provider) ───────────────────────────────────────
 # Realm: idp/realm.json, imported on first start. `oidc-down` removes the
