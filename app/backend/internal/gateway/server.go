@@ -25,16 +25,26 @@ const keepAliveEvery = 15 * time.Second
 // 401 means the shared token was refused.
 
 type server struct {
-	store Store
-	token [sha256.Size]byte
+	store  Store
+	writer Writer // nil: writes answer 501 (canned mode)
+	token  [sha256.Size]byte
 }
 
+// Option customises New.
+type Option func(*server)
+
+// WithWriter enables POST /requests and POST /requests/{name}/decisions.
+func WithWriter(w Writer) Option { return func(s *server) { s.writer = w } }
+
 // New returns the gateway handler. token is the shared bearer token and must not be empty.
-func New(store Store, token string) (http.Handler, error) {
+func New(store Store, token string, opts ...Option) (http.Handler, error) {
 	if token == "" {
 		return nil, errors.New("gateway: shared bearer token must not be empty")
 	}
 	s := &server{store: store, token: sha256.Sum256([]byte(token))}
+	for _, o := range opts {
+		o(s)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.HandleFunc("GET /requests", s.list(KindRequest))
@@ -42,8 +52,8 @@ func New(store Store, token string) (http.Handler, error) {
 	mux.HandleFunc("GET /provisioned", s.list(KindProvisioned))
 	mux.HandleFunc("GET /catalogue", s.list(KindCatalogue))
 	mux.HandleFunc("GET /events", s.events)
-	mux.HandleFunc("POST /requests", s.write)
-	mux.HandleFunc("POST /requests/{name}/decisions", s.write)
+	mux.HandleFunc("POST /requests", s.createRequest)
+	mux.HandleFunc("POST /requests/{name}/decisions", s.replaceDecisions)
 	return logRequests(s.auth(mux)), nil
 }
 
@@ -85,16 +95,6 @@ func (s *server) get(kind Kind) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, o)
 	}
-}
-
-// write is a placeholder until step 2: it enforces the user-token contract, then refuses.
-// Writes will use ONLY the forwarded user token, never the gateway's own credentials.
-func (s *server) write(w http.ResponseWriter, r *http.Request) {
-	if strings.TrimSpace(r.Header.Get("X-User-Token")) == "" {
-		writeError(w, http.StatusUnauthorized, "user_token")
-		return
-	}
-	writeError(w, http.StatusNotImplemented, "not_implemented")
 }
 
 func (s *server) events(w http.ResponseWriter, r *http.Request) {

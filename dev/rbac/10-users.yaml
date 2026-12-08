@@ -18,7 +18,7 @@ rules:
     resources: [resourcecatalogues]
     verbs: [get, list, watch]
 ---
-# Approvers patch status (decisions) and hold no read verbs (the gateway reads for them). Until the VAP exists they can write the whole status.
+# Approvers patch status (decisions) and hold no read verbs (the gateway reads for them). dev/policy (ResourceRequest Status Policy) limits what they may write: one eligible decision.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata: {name: portal-approver}

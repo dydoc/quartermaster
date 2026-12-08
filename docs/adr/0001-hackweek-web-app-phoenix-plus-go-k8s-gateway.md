@@ -53,6 +53,15 @@ changes; `POST /requests`, `POST /requests/:name/decisions` for writes
 not a second API schema. Phoenix falls back to polling list endpoints if SSE
 misbehaves.
 
+`POST /requests/:name/decisions` is forward-only: the Portal UI sends
+`{namespace, resourceVersion, stageIndex, stage, decisions}` (the stage's full
+new decisions list) and the gateway turns it into a JSON patch on
+`status` (test `resourceVersion`, test the stage name, set `decisions`) with the
+user's token. It does not read its cache, stamp the approver or timestamp, decode
+the token or retry; a stale `resourceVersion` fails the patch (409/422 from
+Kubernetes, passed through) and the portal re-reads. Append-only, approver identity
+and eligibility are enforced by the Status Policy (ValidatingAdmissionPolicy).
+
 Gateway lives in the same Go module as the Approval Controller (`app/backend/`) so
 it shares CRD types.
 

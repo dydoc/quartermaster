@@ -8,8 +8,10 @@ EXPECTED_CONTEXT ?= k3d-mgmt
 DEV_DIR        := ../../dev
 KUBECONFIG_FILE ?= $(abspath $(DEV_DIR)/.kube/mgmt.yaml)
 KUBECTL        ?= $(KUBECTL_BIN) --kubeconfig $(KUBECONFIG_FILE) --context $(EXPECTED_CONTEXT)
-# envtest assets (kube-apiserver + etcd); install with: go run sigs.k8s.io/controller-runtime/tools/setup-envtest@latest use -p path
-ENVTEST_ASSETS ?= $(shell ls -d "$$HOME"/Library/Application\ Support/io.kubebuilder.envtest/k8s/* "$$HOME"/.local/share/kubebuilder-envtest/k8s/* 2>/dev/null | head -1)
+# envtest assets (kube-apiserver + etcd): downloaded on first use (needs network), then cached.
+# Pinned to the controller-runtime version in go.mod. Set ENVTEST_ASSETS to use your own directory.
+SETUP_ENVTEST  ?= go run sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.25.3
+ENVTEST_ASSETS ?= $(shell $(SETUP_ENVTEST) use -p path)
 
 .PHONY: help generate crds check-context fixtures test
 
@@ -36,9 +38,11 @@ fixtures: check-context ## Apply CRDs + fixtures to the dev cluster (runs dev-up
 	$(KUBECTL) apply -f $(CRD_DIR)
 	$(KUBECTL) wait --for=condition=Established crd --all --timeout=30s
 	$(KUBECTL) apply -f ../../dev/fixtures/ -R
-	@# status is a subresource, so a plain apply drops it: write it separately
+	@# status is a subresource, so a plain apply drops it: write it separately, as the controller
+	@# (dev/policy forbids anyone else from setting phase or stage state)
 	@for f in ../../dev/fixtures/requests/*.yaml ../../dev/fixtures/20-provisioned.yaml; do \
-	  $(KUBECTL) apply --server-side --force-conflicts --subresource=status -f $$f || exit 1; done
+	  $(KUBECTL) --as=system:serviceaccount:portal-system:controller apply --server-side --force-conflicts --subresource=status -f $$f || exit 1; done
 
-test: ## Run tests (contract tests need envtest assets, else they skip)
+test: ## Run tests (downloads envtest assets on first use; fails if they are missing)
+	@test -n '$(ENVTEST_ASSETS)' || { echo "envtest assets not found: run '$(SETUP_ENVTEST) use -p path' or set ENVTEST_ASSETS"; exit 1; }
 	KUBEBUILDER_ASSETS='$(ENVTEST_ASSETS)' go test --count=1 ./...
